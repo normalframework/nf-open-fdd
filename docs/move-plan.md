@@ -49,12 +49,13 @@ Three-way parity survives, split into a vendor-free core proof and a plugin conf
 
 All in `bbartling/open-fdd` until step 7. Each step keeps every current check green.
 
-1. **Move generated outputs to a core `build/` home.** Generators write `fdd-catalog.json` and `pack-postgres.json`
-   under core (e.g. `sql/fdd/dist/`); `sync_shared.py`-style copy puts them into `nf-app/`. Core readers switch to the core path.
-2. **Break the catalog cycle.** Split NF binding out of the catalog: core catalog carries 223P roles only; a plugin
-   step adds NF class names from `nf_classes.json` / `role_overrides.json`. Move those two files under `nf-app/` ownership.
-3. **Core-owned SQL runner for parity.** Python DuckDB runner over the core pack; run it alongside the Node leg until
-   results are identical on all canonical datasets, then make it the required check.
+1. **Move generated outputs to a core home.** Done (open-fdd#1845): generators write `sql/fdd/generated/` and copy the
+   catalog and pack into `nf-app/`. Core readers use the core path.
+2. **Break the catalog cycle.** In review (open-fdd#1848): role bindings come from the `haystack` block of
+   `roles/openfdd-roles.json`, equipment kinds from `sql/fdd/equipment_kinds.json`, and `nf-app/rules/role_overrides.json`
+   is gone. The build fails on a mapped role with no binding.
+3. **Core-owned SQL runner for parity.** In review (open-fdd#1850): core parity defaults to Python DuckDB over the core
+   pack. The nightly stress keeps the Node leg until the plugin repo owns it.
 4. **Canonical dataset owned by core.** Make `open_fdd/parity/dataset.py` the source; generate a fixture file the
    plugin consumes, instead of porting `synthetic_dataset.js`.
 5. **SPARQL leg split.** Core keeps rdflib/pyoxigraph over the model queries; the hook-runner leg becomes a plugin test.
@@ -72,6 +73,10 @@ All in `bbartling/open-fdd` until step 7. Each step keeps every current check gr
 - **`openapi/` + `contract/` move here.** They describe the plugin's UI API.
 - **`tools/bacnet-scan/` moves here** (NF site operations).
 - **Versions:** the plugin keeps the `5.0.x` app line; core keeps the `open-fdd` PyPI line and tags the rules bundle.
+- **One generated source (5.1.0).** Until the split, `build_rule_catalog.py` and `build_sql_pack.py` write
+  `sql/fdd/generated/` and keep copies in `nf-app/static/` and `nf-app/rules/` (three catalog files in all). At the
+  split, core drops the copies and this repo builds them from the pinned rules bundle.
+- **Open: `lite/`.** Delete it or fold it into the plugin before 5.1.0. Owner decision.
 
 ## Testing SPARQL in a core with no NF
 
