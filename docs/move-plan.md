@@ -59,15 +59,29 @@ All in `bbartling/open-fdd` until step 7. Each step keeps every current check gr
    plugin consumes, instead of porting `synthetic_dataset.js`.
 5. **SPARQL leg split.** Core keeps rdflib/pyoxigraph over the model queries; the hook-runner leg becomes a plugin test.
 6. **Extend the rules bundle** to the contract above; publish it on each core tag; separate core and app version lines.
-7. **Copy the plugin** (`nf-app/`, `lite/`, `shared/`, `deploy/nf-caddy/`, `scripts/nf/build_app_dist.py`,
+7. **Copy the plugin** (`nf-app/`, `lite/`, `shared/`, `open_fdd/nf/`, `openapi/`, `contract/`, `deploy/nf-caddy/`, `scripts/nf/build_app_dist.py`,
    `scripts/nf/hooks/`, `scripts/nf/tools/`, `scripts/nf/sync_shared.py`, `tools/bacnet-scan/`, NF docs and skills,
    NF workflows) into nf-open-fdd with history (`git filter-repo` on a clone). Plugin CI pins the core bundle.
 8. **Cut over**: core removes the plugin trees, NF docs become "Page moved" stubs to the NF repo, required checks
    updated (`npm audit (nf-app)` leaves core). Existing installs keep app ids `open-fdd` and `open-fdd-duckdb`.
 
-## Open questions for Ben
+## Decisions (2026-12-02)
 
-- `open_fdd/nf/` (the `open-fdd-nf` PyPI client): keep in core as a generic NF consumer, or move with the plugin?
-- `openapi/` + `contract/` (UI API contract and mock): core or plugin? It describes the plugin's UI API.
-- `tools/bacnet-scan/`: NF ops tool or vendor-free core tool?
-- Release cadence: does the plugin keep `5.0.x` while core starts its own line?
+- **`open_fdd/nf/` moves to this repo** as its own PyPI package (`open-fdd-nf`, depends on `open-fdd`). It is an NF
+  client and a set of ports of plugin JS, so it belongs next to that JS.
+- **`openapi/` + `contract/` move here.** They describe the plugin's UI API.
+- **`tools/bacnet-scan/` moves here** (NF site operations).
+- **Versions:** the plugin keeps the `5.0.x` app line; core keeps the `open-fdd` PyPI line and tags the rules bundle.
+
+## Testing SPARQL in a core with no NF
+
+No HTTP API. A test server adds a service to maintain and proves nothing the plugin's own API test does not.
+(The archived `sparql-playground` API lives on in `bbartling/bask-223p` for demos.) Core tests SPARQL in process:
+
+1. Core owns the binding queries (`.rq` files) and synthetic 223P models (Turtle fixtures), shipped in the bundle.
+2. Two independent engines, rdflib and pyoxigraph (same engine family as the plugin's `oxigraph`), must return the
+   same point-to-role bindings for every fixture.
+3. Three-way: pandas on directly mapped columns == SQL pack == pandas/SQL on the inputs the SPARQL bindings resolve.
+   That keeps pandas == SQL == SPARQL with no NF code.
+4. The plugin's conformance test runs its `sparql_data` hook on the same `.rq` + Turtle from the pinned bundle and
+   must return identical bindings; its HTTP layer is tested against the real NF API there.
