@@ -1,0 +1,3 @@
+# Core-generated snapshot files are hashed in core-pin.json: keep them byte-stable across platforms.
+nf-app/static/roles/* text eol=lf
+nf-app/timescale/core.sql text eol=lf
