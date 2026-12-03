@@ -7,6 +7,7 @@ the sha256 of every copied file; this script fails when a copy was edited or is 
 
     python scripts/check_core_pin.py            # verify (CI)
     python scripts/check_core_pin.py --write    # re-record hashes after taking a new core bundle (set core.* by hand)
+    python scripts/check_core_pin.py --against .core   # also: each copy equals the same path in the core checkout
 
 Hashes are taken over the text with LF line endings, so a CRLF checkout on Windows still matches.
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -53,6 +55,7 @@ def listed() -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--write", action="store_true", help="re-record the file hashes in core-pin.json")
+    ap.add_argument("--against", type=Path, help="core checkout at the pinned commit; every pinned file must equal it")
     args = ap.parse_args(argv)
     pin = json.loads(PIN.read_text(encoding="utf-8"))
     if args.write:
@@ -67,6 +70,17 @@ def main(argv: list[str] | None = None) -> int:
             problems.append(f"missing {rel}")
         elif digest(path) != want:
             problems.append(f"changed {rel}: edit it in bbartling/open-fdd and take a new pinned bundle")
+    if args.against is not None:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=args.against, capture_output=True, text=True,
+                              check=True).stdout.strip()
+        if head != pin["core"]["commit"]:
+            problems.append(f"{args.against} is at {head[:8]}, not the pinned {pin['core']['commit'][:8]}")
+        for rel in pin["files"]:
+            theirs = args.against / rel
+            if not theirs.is_file():
+                problems.append(f"{rel} is not in core at the pin")
+            elif (ROOT / rel).is_file() and digest(theirs) != digest(ROOT / rel):
+                problems.append(f"{rel} differs from core at the pin")
     extra = sorted(set(listed()) - set(pin["files"]))
     problems += [f"unpinned core-generated file {rel} (run --write)" for rel in extra]
     if problems:

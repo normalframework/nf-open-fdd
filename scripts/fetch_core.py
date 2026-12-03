@@ -6,7 +6,7 @@ sql/fdd) or import the core pandas package (open_fdd). They find the checkout th
 <repo>/.core) and are skipped, with a message, when it is absent.
 
     python scripts/fetch_core.py
-    PYTHONPATH=.core OPENFDD_PYTHON=python node --test nf-app/tests/core/*.test.mjs
+    OPENFDD_PYTHON=python node --test nf-app/tests/*.test.mjs
 """
 from __future__ import annotations
 
