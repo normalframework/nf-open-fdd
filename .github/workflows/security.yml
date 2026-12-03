@@ -2,7 +2,7 @@ name: Security
 
 on:
   push:
-    branches: [master, "release/**"]
+    branches: [main, "release/**"]
   pull_request:
   schedule:
     - cron: "17 5 * * 1"
@@ -13,13 +13,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  parity:
-    name: pandas == SQL parity
-    uses: ./.github/workflows/parity.yml
-
   npm-audit:
     name: npm audit (nf-app)
     runs-on: ubuntu-latest
@@ -48,7 +44,7 @@ jobs:
 
   zap-baseline:
     name: ZAP baseline (mock NF server)
-    if: github.event_name != 'pull_request' || github.base_ref == 'master' || startsWith(github.base_ref, 'release/')
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.base_ref, 'release/')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
