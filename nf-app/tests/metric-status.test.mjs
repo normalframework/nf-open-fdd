@@ -3,16 +3,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { coreSkip, coreUrl, CORE } from "./core.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("../hooks/lib/timescale.js");
 const pack = JSON.parse(readFileSync(new URL("../rules/pack-postgres.json", import.meta.url), "utf8"));
 const base = { runTs: "2026-10-15T00:00:00Z", equip: "e1", site: "s1", windowStart: "2026-10-14T00:00:00Z", windowEnd: "2026-10-15T00:00:00Z" };
 
-test("the metric rules are exactly the run-proof-exempt statistics with no fault_hours output", () => {
+test("the metric rules are exactly the run-proof-exempt statistics with no fault_hours output", { skip: coreSkip }, () => {
   const metric = Object.entries(pack.rules).filter(([, r]) => !(r.output_columns || []).includes("fault_hours")).map(([id]) => id).sort();
   assert.deepEqual(metric, ["AVG-ZONE-TEMP", "FAN-RUNTIME-HOURS", "ZONE-COMFORT-PCT"]);
-  const registry = readFileSync(new URL("../../sql/fdd/registry.yaml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const registry = readFileSync(coreUrl("sql/fdd/registry.yaml"), "utf8").replace(/\r\n/g, "\n");
   for (const id of metric) {
     const block = registry.slice(registry.indexOf(`rule_id: ${id}\n`), registry.indexOf("rule_id:", registry.indexOf(`rule_id: ${id}\n`) + 10));
     assert.match(block, /operating_status: exempt/, id);

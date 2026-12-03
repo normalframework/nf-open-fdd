@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { coreSkip, CORE } from "./core.mjs";
 
 const require = createRequire(import.meta.url);
 const SA = require("../hooks/lib/sql-analytics.js");
-const root = fileURLToPath(new URL("../..", import.meta.url));
+const root = CORE;
 const py = process.env.OPENFDD_PYTHON || "python3";
 const H = 3600000;
 const T0 = Date.UTC(2026, 2, 2);   // a Monday
@@ -87,7 +88,7 @@ function sameRows(got, want, label) {
   });
 }
 
-test("DuckDB core: every analytic answers exactly as the Python runner on the same samples", async () => {
+test("DuckDB core: every analytic answers exactly as the Python runner on the same samples", { skip: coreSkip }, async () => {
   const data = core();
   const want = pythonAnswers(data);
   const db = await SA.openCore("duckdb", data.points, data.samples);

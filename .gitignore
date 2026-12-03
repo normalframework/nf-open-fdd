@@ -9,3 +9,5 @@ build/
 coverage/
 .DS_Store
 *.log
+# core checkout at the pinned commit (scripts/fetch_core.py)
+.core/

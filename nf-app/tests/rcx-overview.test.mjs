@@ -580,7 +580,7 @@ test("motor-weekly: one line per equip + family from the SQL hours, status over 
   const v = view(ctx, "motor-weekly");
   assert.deepEqual([v.group, v.scope, v.wide, v.fine, v.hours], ["Run hours", "site", true, true, 52 * 168]);
   // every motor role of sql/analytics/motor_roles.json is a role of the view (one list, generated static/motor-roles.js)
-  const doc = JSON.parse(readFileSync(new URL("../../sql/analytics/motor_roles.json", import.meta.url), "utf8"));
+  const doc = JSON.parse(readFileSync(new URL("../rules/analytics/motor_roles.json", import.meta.url), "utf8"));
   assert.deepEqual([...v.roles.anyOf].sort(), [...new Set(doc.families.flatMap((f) => [...f.status, ...f.command]))].sort());
   ctx.series.set(byName("FAN-S").uuid, hourly(21 * 24, (i) => (i % 24 < 9 ? 1 : 0)));          // 63 h a week
   ctx.series.set(byName("FAN-C").uuid, hourly(21 * 24, () => 1));                                // a command that would say 168 h

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import vm from "node:vm";
+import { coreSkip, coreUrl, CORE } from "./core.mjs";
 
 const require = createRequire(import.meta.url);
 const hook = require("../hooks/fdd.js");
@@ -35,8 +36,8 @@ function resultPoint(ruleId, rowValues, { latest, unit } = {}) {
   return get("toPoint")({ uuid: model.uuid, name: model.name, attrs, latestValue: v == null ? null : { double: v } });
 }
 
-test("the hook writes each metric output with its SI unit (same as docs_units OUTPUT_COLUMNS)", () => {
-  const doc = readFileSync(new URL("../../scripts/nf/docs_units.py", import.meta.url), "utf8");
+test("the hook writes each metric output with its SI unit (same as docs_units OUTPUT_COLUMNS)", { skip: coreSkip }, () => {
+  const doc = readFileSync(coreUrl("scripts/nf/docs_units.py"), "utf8");
   const docUnit = (col) => (doc.match(new RegExp(`"${col}": \\("([^"]*)"`)) || [])[1];
   for (const pack of packs) {
     const metric = Object.entries(pack.rules).filter(([, r]) => !(r.output_columns || []).some((c) => ["fault_pct", "fault_hours"].includes(c)));

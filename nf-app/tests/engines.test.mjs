@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { coreSkip, coreUrl, CORE } from "./core.mjs";
 
 const require = createRequire(import.meta.url);
 const { createEngine } = require("../hooks/lib/engines.js");
@@ -177,13 +179,15 @@ test("fault rules see a sick unit and a healthy unit differently", () => {
   assert.ok(Number(byEq("CMD-1")["AHU-2"]?.fault_hours ?? 0) > Number(byEq("CMD-1")["AHU-1"]?.fault_hours ?? 0));
 });
 
-test("pack-*.json are fresh (build_sql_pack.py --check)", (t) => {
-  const script = fileURLToPath(new URL("../../scripts/nf/build_sql_pack.py", import.meta.url));
+test("pack-*.json are fresh (core's build_sql_pack.py --check) and equal the pinned core pack", { skip: coreSkip }, (t) => {
+  const script = path.join(CORE, "scripts", "nf", "build_sql_pack.py");
   for (const py of ["python3", "python"]) {
-    const r = spawnSync(py, [script, "--check"], { encoding: "utf8" });
+    const r = spawnSync(py, [script, "--check"], { cwd: CORE, encoding: "utf8" });
     if (r.error) continue; // interpreter not installed
     if (r.status === 9009 || /was not found|Microsoft Store/.test(r.stderr || "")) continue; // Windows launcher stub
-    assert.equal(r.status, 0, `pack JSON is stale: run python scripts/nf/build_sql_pack.py\n${r.stdout}${r.stderr}`);
+    assert.equal(r.status, 0, `core pack is stale\n${r.stdout}${r.stderr}`);
+    const norm = (p) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+    assert.equal(norm(fileURLToPath(new URL("../rules/pack-postgres.json", import.meta.url))), norm(path.join(CORE, "sql", "fdd", "generated", "pack-postgres.json")), "plugin pack differs from the pinned core pack");
     return;
   }
   t.skip("python not available");
@@ -332,16 +336,16 @@ test("rejected boolean values never reach SQL (history row only keeps what passe
   assert.ok(input.history.some((r) => r.supply_fan_operating_status === undefined) && input.history.every((r) => r.discharge_air_temperature !== undefined));
 });
 
-test("every history column has a declared scale and every SQL rule reads only fraction/boolean for commands", () => {
-  const scales = JSON.parse(readFileSync(new URL("../../sql/fdd/role_scales.json", import.meta.url), "utf8")).roles;
+test("every history column has a declared scale and every SQL rule reads only fraction/boolean for commands", { skip: coreSkip }, () => {
+  const scales = JSON.parse(readFileSync(coreUrl("sql/fdd/role_scales.json"), "utf8")).roles;
   for (const c of pgPack.contract.history) if (c.name !== "equipment_id" && c.name !== "timestamp_utc") assert.ok(scales[c.name], `${c.name} has a scale`);
   for (const [role, sc] of Object.entries(catalog.roles)) assert.equal(sc.scale, scales[role], `catalog scale of ${role}`);
   for (const [id, r] of Object.entries(pgPack.rules)) assert.doesNotMatch(r.sql, />=? *1\.5\b|> *1\.0 *THEN|\/ *100\.0 *ELSE/, `${id}: magnitude guess left in the SQL`);
 });
 
 // ---- FAULT-ELAPSED-HOURS honours ZONE_T_LO / ZONE_T_HI in every output (review P1 #4) --------
-test("FAULT-ELAPSED-HOURS: a non-default comfort band changes fault_samples, hours and pct together", async () => {
-  const root = fileURLToPath(new URL("../../", import.meta.url));
+test("FAULT-ELAPSED-HOURS: a non-default comfort band changes fault_samples, hours and pct together", { skip: coreSkip }, async () => {
+  const root = CORE + "/";
   const render = (params) => {
     for (const py of ["python3", "python"]) {
       const r = spawnSync(py, [`${root}sql/fdd/render_rule.py`, "FAULT-ELAPSED-HOURS", "--params", JSON.stringify(params)], { encoding: "utf8" });

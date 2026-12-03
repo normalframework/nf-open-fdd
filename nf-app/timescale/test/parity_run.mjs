@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { CORE } from "../../tests/core.mjs";
 import { createDb, dbNameFor, dropDb, guarded, newToken, OPT_IN, urlForDb, assertDisposable } from "./disposable.mjs";
 
 const require = createRequire(import.meta.url);
@@ -31,7 +32,7 @@ const ts = require("../../hooks/lib/timescale.js");
 const hook = require("../../hooks/fdd.js");
 const pack = JSON.parse(readFileSync(path.join(root, "nf-app/rules/pack-postgres.json"), "utf8"));
 const catalog = JSON.parse(readFileSync(path.join(root, "nf-app/static/fdd-catalog.json"), "utf8"));
-const contract = JSON.parse(readFileSync(path.join(root, "sql/fdd/input_contract.json"), "utf8"));
+const contract = JSON.parse(readFileSync(path.join(CORE, "sql/fdd/input_contract.json"), "utf8"));
 
 const arg = (name, dflt) => { const i = process.argv.indexOf("--" + name); return i > 0 ? process.argv[i + 1] : dflt; };
 const planOnly = process.argv.includes("--plan-only");

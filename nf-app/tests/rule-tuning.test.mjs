@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { coreSkip, coreUrl, CORE } from "./core.mjs";
 
 const require = createRequire(import.meta.url);
 const RT = require("../hooks/lib/rule-tuning.js");
@@ -35,8 +36,8 @@ test("pack rule_tuning_templates and plot-spec-data rule_tuning are clean (zero 
   }
 });
 
-test("JS renderRuleSql matches Python sql/fdd/render_rule.py byte-for-byte with overrides", () => {
-  const root = fileURLToPath(new URL("../..", import.meta.url));
+test("JS renderRuleSql matches Python sql/fdd/render_rule.py byte-for-byte with overrides", { skip: coreSkip }, () => {
+  const root = CORE;
   const pyBin = process.env.OPENFDD_PYTHON || "python3";
   const cases = [
     { ruleId: "VAV-1", params: { confirm_min: 15, zone_t_hi: 26.5, require_occupied: 0 } },

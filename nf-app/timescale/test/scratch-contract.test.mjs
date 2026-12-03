@@ -6,15 +6,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { HAVE_CORE, coreSkip, coreUrl } from "../../tests/core.mjs";
 import { createDb, dbNameFor, dropDb, newToken, OPT_IN, urlForDb } from "./disposable.mjs";
 
 const require = createRequire(import.meta.url);
 const { Client } = require("pg");
 const here = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
-const contract = JSON.parse(here("../../../sql/fdd/input_contract.json"));
+const core = (rel) => (HAVE_CORE ? readFileSync(coreUrl(rel), "utf8") : "{}");   // the pinned core checkout (scripts/fetch_core.py)
+const contract = JSON.parse(core("sql/fdd/input_contract.json"));
 const pack = JSON.parse(here("../../rules/pack-postgres.json"));
-const ddl = here("../../../sql/fdd/input_contract.sql");
-const helpers = here("../../../sql/fdd/postgres/postgres_helpers.sql");
+const ddl = core("sql/fdd/input_contract.sql");
+const helpers = core("sql/fdd/postgres/postgres_helpers.sql");
 const PGURL = process.env.PGURL;
 const token = newToken();
 const dbName = dbNameFor(token);
@@ -22,7 +24,8 @@ let admin;
 let client;
 let skip = "";
 
-if (process.env[OPT_IN] !== "1") skip = `${OPT_IN}=1 is not set`;
+if (!HAVE_CORE) skip = coreSkip;
+else if (process.env[OPT_IN] !== "1") skip = `${OPT_IN}=1 is not set`;
 else if (!PGURL) skip = "PGURL (admin connection) is not set";
 else {
   try {

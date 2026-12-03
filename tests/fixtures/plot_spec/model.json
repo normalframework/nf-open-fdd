@@ -1,0 +1,1313 @@
+{
+  "sites": [
+    {
+      "uuid": "3e688592-f246-5401-ab31-4e55add453b1",
+      "name": "site-a",
+      "layer": "model",
+      "pointType": "SITE",
+      "attrs": {
+        "id": "site-a",
+        "dis": "site-a",
+        "markers": "site",
+        "tz": "America/Chicago"
+      }
+    },
+    {
+      "uuid": "261fced3-d42c-573a-ae20-5e3af807720c",
+      "name": "site-b",
+      "layer": "model",
+      "pointType": "SITE",
+      "attrs": {
+        "id": "site-b",
+        "dis": "site-b",
+        "markers": "site",
+        "tz": "America/New_York"
+      }
+    }
+  ],
+  "equips": [
+    {
+      "uuid": "00f75631-e560-5185-a0dd-579f17129e1b",
+      "name": "AHU-1",
+      "layer": "model",
+      "pointType": "EQUIPMENT",
+      "attrs": {
+        "id": "AHU-1",
+        "dis": "AHU-1",
+        "markers": "equip,ahu",
+        "siteRef": "site-a"
+      }
+    },
+    {
+      "uuid": "ae096848-345a-59ce-acfa-cb39cd68860e",
+      "name": "AHU-1",
+      "layer": "model",
+      "pointType": "EQUIPMENT",
+      "attrs": {
+        "id": "AHU-1",
+        "dis": "AHU-1",
+        "markers": "equip,ahu",
+        "siteRef": "site-b"
+      }
+    },
+    {
+      "uuid": "9a1ac854-56b9-5237-a15c-1c4d64f8223c",
+      "name": "CH-1",
+      "layer": "model",
+      "pointType": "EQUIPMENT",
+      "attrs": {
+        "id": "CH-1",
+        "dis": "CH-1",
+        "markers": "equip,chiller",
+        "siteRef": "site-a"
+      }
+    }
+  ],
+  "points": [
+    {
+      "uuid": "cf50c9d7-d357-502c-a720-f5c8bab69001",
+      "tags": [
+        "point",
+        "his",
+        "fan",
+        "run",
+        "sensor"
+      ],
+      "dis": "AHU-1 supply_fan_operating_status",
+      "units": "",
+      "kind": "Bool",
+      "name": "fan run",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-run-sensor",
+      "rec": {
+        "uuid": "cf50c9d7-d357-502c-a720-f5c8bab69001",
+        "name": "site-a AHU-1 supply_fan_operating_status",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 supply_fan_operating_status",
+          "markers": "point,his,fan,run,sensor",
+          "class": "discharge-run-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Bool"
+        }
+      }
+    },
+    {
+      "uuid": "04d701ba-460d-57ed-a70b-ef7b42dc9080",
+      "tags": [
+        "point",
+        "his",
+        "fan",
+        "run",
+        "cmd"
+      ],
+      "dis": "AHU-1 supply_fan_command",
+      "units": "%",
+      "kind": "Number",
+      "name": "fan run cmd",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-run-cmd",
+      "rec": {
+        "uuid": "04d701ba-460d-57ed-a70b-ef7b42dc9080",
+        "name": "site-a AHU-1 supply_fan_command",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 supply_fan_command",
+          "markers": "point,his,fan,run,cmd",
+          "class": "discharge-run-cmd",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "%",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "8ff4f43c-6012-52f0-aa6f-9411e7c4fbfc",
+      "tags": [
+        "point",
+        "his",
+        "outside",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "AHU-1 outdoor_air_intake_temperature",
+      "units": "°C",
+      "kind": "Number",
+      "name": "outside air temp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "outside-air-temp-sensor",
+      "rec": {
+        "uuid": "8ff4f43c-6012-52f0-aa6f-9411e7c4fbfc",
+        "name": "site-a AHU-1 outdoor_air_intake_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 outdoor_air_intake_temperature",
+          "markers": "point,his,outside,air,temp,sensor",
+          "class": "outside-air-temp-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "°C",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "8eb9f236-d2e4-561e-aca0-bb37e19d90f0",
+      "tags": [
+        "point",
+        "his",
+        "return",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "AHU-1 return_air_temperature",
+      "units": "°C",
+      "kind": "Number",
+      "name": "return air temp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "return-air-temp-sensor",
+      "rec": {
+        "uuid": "8eb9f236-d2e4-561e-aca0-bb37e19d90f0",
+        "name": "site-a AHU-1 return_air_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 return_air_temperature",
+          "markers": "point,his,return,air,temp,sensor",
+          "class": "return-air-temp-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "°C",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "4d8cb00a-e5e2-59fe-a689-a217aa8634d9",
+      "tags": [
+        "point",
+        "his",
+        "mixed",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "AHU-1 mixed_air_temperature",
+      "units": "°C",
+      "kind": "Number",
+      "name": "mixed air temp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "mixed-air-temp-sensor",
+      "rec": {
+        "uuid": "4d8cb00a-e5e2-59fe-a689-a217aa8634d9",
+        "name": "site-a AHU-1 mixed_air_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 mixed_air_temperature",
+          "markers": "point,his,mixed,air,temp,sensor",
+          "class": "mixed-air-temp-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "°C",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "5cd65841-41fd-5e36-a2b6-7d54bcc02e83",
+      "tags": [
+        "point",
+        "his",
+        "discharge",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "AHU-1 discharge_air_temperature",
+      "units": "°C",
+      "kind": "Number",
+      "name": "discharge air temp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-air-temp-sensor",
+      "rec": {
+        "uuid": "5cd65841-41fd-5e36-a2b6-7d54bcc02e83",
+        "name": "site-a AHU-1 discharge_air_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 discharge_air_temperature",
+          "markers": "point,his,discharge,air,temp,sensor",
+          "class": "discharge-air-temp-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "°C",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "ecfcd335-cfd2-5333-af8f-64471bea1399",
+      "tags": [
+        "point",
+        "his",
+        "discharge",
+        "air",
+        "temp",
+        "sp"
+      ],
+      "dis": "AHU-1 discharge_air_temperature_setpoint",
+      "units": "°C",
+      "kind": "Number",
+      "name": "discharge air temp sp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-air-temp-sp",
+      "rec": {
+        "uuid": "ecfcd335-cfd2-5333-af8f-64471bea1399",
+        "name": "site-a AHU-1 discharge_air_temperature_setpoint",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 discharge_air_temperature_setpoint",
+          "markers": "point,his,discharge,air,temp,sp",
+          "class": "discharge-air-temp-sp",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "°C",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "ce57e324-a8b9-5bc9-ab84-97f152b58d3d",
+      "tags": [
+        "point",
+        "his",
+        "outside",
+        "damper",
+        "cmd"
+      ],
+      "dis": "AHU-1 outdoor_air_intake_damper_position_command",
+      "units": "%",
+      "kind": "Number",
+      "name": "outside damper cmd",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "outside-damper-cmd",
+      "rec": {
+        "uuid": "ce57e324-a8b9-5bc9-ab84-97f152b58d3d",
+        "name": "site-a AHU-1 outdoor_air_intake_damper_position_command",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 outdoor_air_intake_damper_position_command",
+          "markers": "point,his,outside,damper,cmd",
+          "class": "outside-damper-cmd",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "%",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "18541a03-543b-58c6-a7a4-f10d288b32e9",
+      "tags": [
+        "point",
+        "his",
+        "compressor",
+        "run",
+        "sensor"
+      ],
+      "dis": "AHU-1 compressor_operating_status",
+      "units": "",
+      "kind": "Bool",
+      "name": "compressor run",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "18541a03-543b-58c6-a7a4-f10d288b32e9",
+        "name": "site-a AHU-1 compressor_operating_status",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 compressor_operating_status",
+          "markers": "point,his,compressor,run,sensor",
+          "class": "",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Bool"
+        }
+      }
+    },
+    {
+      "uuid": "d89a13e8-7f07-54d1-a5c8-e62ec8a369d5",
+      "tags": [
+        "point",
+        "his",
+        "occ",
+        "cmd"
+      ],
+      "dis": "site-a occupancy",
+      "units": "",
+      "kind": "Bool",
+      "name": "occ cmd",
+      "equipRef": "",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "occupied-cmd",
+      "rec": {
+        "uuid": "d89a13e8-7f07-54d1-a5c8-e62ec8a369d5",
+        "name": "site-a occupancy",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "site-a occupancy",
+          "markers": "point,his,occ,cmd",
+          "class": "occupied-cmd",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Bool"
+        }
+      }
+    },
+    {
+      "uuid": "bdfd98d7-b3b8-5e1b-af3f-08dad46d93f5",
+      "tags": [
+        "point",
+        "his",
+        "fan",
+        "run",
+        "sensor"
+      ],
+      "dis": "AHU-1 supply_fan_operating_status",
+      "units": "",
+      "kind": "Bool",
+      "name": "fan run",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-run-sensor",
+      "rec": {
+        "uuid": "bdfd98d7-b3b8-5e1b-af3f-08dad46d93f5",
+        "name": "site-b AHU-1 supply_fan_operating_status",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 supply_fan_operating_status",
+          "markers": "point,his,fan,run,sensor",
+          "class": "discharge-run-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "",
+          "kind": "Bool"
+        }
+      }
+    },
+    {
+      "uuid": "c4b4a7aa-ea5d-5349-ad63-50722739770d",
+      "tags": [
+        "point",
+        "his",
+        "fan",
+        "run",
+        "cmd"
+      ],
+      "dis": "AHU-1 supply_fan_command",
+      "units": "%",
+      "kind": "Number",
+      "name": "fan run cmd",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-run-cmd",
+      "rec": {
+        "uuid": "c4b4a7aa-ea5d-5349-ad63-50722739770d",
+        "name": "site-b AHU-1 supply_fan_command",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 supply_fan_command",
+          "markers": "point,his,fan,run,cmd",
+          "class": "discharge-run-cmd",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "%",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "02c8bf7d-7e08-5cf1-a396-b8a2b01ec78b",
+      "tags": [
+        "point",
+        "his",
+        "outside",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "AHU-1 outdoor_air_intake_temperature",
+      "units": "°F",
+      "kind": "Number",
+      "name": "outside air temp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "outside-air-temp-sensor",
+      "rec": {
+        "uuid": "02c8bf7d-7e08-5cf1-a396-b8a2b01ec78b",
+        "name": "site-b AHU-1 outdoor_air_intake_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 outdoor_air_intake_temperature",
+          "markers": "point,his,outside,air,temp,sensor",
+          "class": "outside-air-temp-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "°F",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "6b2ea3a2-fd1f-5817-a474-dcedc2570fad",
+      "tags": [
+        "point",
+        "his",
+        "return",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "AHU-1 return_air_temperature",
+      "units": "°F",
+      "kind": "Number",
+      "name": "return air temp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "return-air-temp-sensor",
+      "rec": {
+        "uuid": "6b2ea3a2-fd1f-5817-a474-dcedc2570fad",
+        "name": "site-b AHU-1 return_air_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 return_air_temperature",
+          "markers": "point,his,return,air,temp,sensor",
+          "class": "return-air-temp-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "°F",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "bd837d00-5fce-5a44-a6a3-a120e6613c34",
+      "tags": [
+        "point",
+        "his",
+        "mixed",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "AHU-1 mixed_air_temperature",
+      "units": "°F",
+      "kind": "Number",
+      "name": "mixed air temp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "mixed-air-temp-sensor",
+      "rec": {
+        "uuid": "bd837d00-5fce-5a44-a6a3-a120e6613c34",
+        "name": "site-b AHU-1 mixed_air_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 mixed_air_temperature",
+          "markers": "point,his,mixed,air,temp,sensor",
+          "class": "mixed-air-temp-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "°F",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "338d2f66-703c-5aea-ac6d-37c38da611e0",
+      "tags": [
+        "point",
+        "his",
+        "discharge",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "AHU-1 discharge_air_temperature",
+      "units": "°F",
+      "kind": "Number",
+      "name": "discharge air temp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-air-temp-sensor",
+      "rec": {
+        "uuid": "338d2f66-703c-5aea-ac6d-37c38da611e0",
+        "name": "site-b AHU-1 discharge_air_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 discharge_air_temperature",
+          "markers": "point,his,discharge,air,temp,sensor",
+          "class": "discharge-air-temp-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "°F",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "ef7857fe-df40-5141-ada1-8ee98846ebad",
+      "tags": [
+        "point",
+        "his",
+        "discharge",
+        "air",
+        "temp",
+        "sp"
+      ],
+      "dis": "AHU-1 discharge_air_temperature_setpoint",
+      "units": "°F",
+      "kind": "Number",
+      "name": "discharge air temp sp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-air-temp-sp",
+      "rec": {
+        "uuid": "ef7857fe-df40-5141-ada1-8ee98846ebad",
+        "name": "site-b AHU-1 discharge_air_temperature_setpoint",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 discharge_air_temperature_setpoint",
+          "markers": "point,his,discharge,air,temp,sp",
+          "class": "discharge-air-temp-sp",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "°F",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "b675a75d-6e79-5b67-a474-4baf54e2cf58",
+      "tags": [
+        "point",
+        "his",
+        "outside",
+        "damper",
+        "cmd"
+      ],
+      "dis": "AHU-1 outdoor_air_intake_damper_position_command",
+      "units": "%",
+      "kind": "Number",
+      "name": "outside damper cmd",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "outside-damper-cmd",
+      "rec": {
+        "uuid": "b675a75d-6e79-5b67-a474-4baf54e2cf58",
+        "name": "site-b AHU-1 outdoor_air_intake_damper_position_command",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 outdoor_air_intake_damper_position_command",
+          "markers": "point,his,outside,damper,cmd",
+          "class": "outside-damper-cmd",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "%",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "eaf228ef-e743-5319-abaa-2a3e4c61a633",
+      "tags": [
+        "point",
+        "his",
+        "compressor",
+        "run",
+        "sensor"
+      ],
+      "dis": "AHU-1 compressor_operating_status",
+      "units": "",
+      "kind": "Bool",
+      "name": "compressor run",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "eaf228ef-e743-5319-abaa-2a3e4c61a633",
+        "name": "site-b AHU-1 compressor_operating_status",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 compressor_operating_status",
+          "markers": "point,his,compressor,run,sensor",
+          "class": "",
+          "equipRef": "AHU-1",
+          "siteRef": "site-b",
+          "unit": "",
+          "kind": "Bool"
+        }
+      }
+    },
+    {
+      "uuid": "cf6d9e2c-c248-56ab-a6d6-6d16ab84a917",
+      "tags": [
+        "point",
+        "his",
+        "lighting",
+        "cmd"
+      ],
+      "dis": "site-b lighting",
+      "units": "",
+      "kind": "Bool",
+      "name": "lighting cmd",
+      "equipRef": "",
+      "weatherStationRef": "",
+      "siteRef": "site-b",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "lighting-cmd",
+      "rec": {
+        "uuid": "cf6d9e2c-c248-56ab-a6d6-6d16ab84a917",
+        "name": "site-b lighting",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "site-b lighting",
+          "markers": "point,his,lighting,cmd",
+          "class": "lighting-cmd",
+          "siteRef": "site-b",
+          "unit": "",
+          "kind": "Bool"
+        }
+      }
+    },
+    {
+      "uuid": "2845e860-acb9-5fdd-a8f3-08cdeb616ac3",
+      "tags": [
+        "point",
+        "his",
+        "cool",
+        "valve",
+        "cmd"
+      ],
+      "dis": "AHU-1 cooling_valve_position_command",
+      "units": "%",
+      "kind": "Number",
+      "name": "cool valve cmd",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "chilled-water-cool-valve-cmd",
+      "rec": {
+        "uuid": "2845e860-acb9-5fdd-a8f3-08cdeb616ac3",
+        "name": "site-a AHU-1 cooling_valve_position_command",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 cooling_valve_position_command",
+          "markers": "point,his,cool,valve,cmd",
+          "class": "chilled-water-cool-valve-cmd",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "%",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "6777b046-881a-5653-a6f6-7e8e3ba8f6f0",
+      "tags": [
+        "point",
+        "his",
+        "discharge",
+        "air",
+        "pressure",
+        "sensor"
+      ],
+      "dis": "AHU-1 discharge_air_static_pressure",
+      "units": "inH2O",
+      "kind": "Number",
+      "name": "discharge air pressure",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-air-pressure-sensor",
+      "rec": {
+        "uuid": "6777b046-881a-5653-a6f6-7e8e3ba8f6f0",
+        "name": "site-a AHU-1 discharge_air_static_pressure",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 discharge_air_static_pressure",
+          "markers": "point,his,discharge,air,pressure,sensor",
+          "class": "discharge-air-pressure-sensor",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "inH2O",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "30d180fd-6c6c-56c3-ab3c-cb7698d089a2",
+      "tags": [
+        "point",
+        "his",
+        "discharge",
+        "air",
+        "pressure",
+        "sp"
+      ],
+      "dis": "AHU-1 discharge_air_static_pressure_setpoint",
+      "units": "Pa",
+      "kind": "Number",
+      "name": "discharge air pressure sp",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "discharge-air-pressure-sp",
+      "rec": {
+        "uuid": "30d180fd-6c6c-56c3-ab3c-cb7698d089a2",
+        "name": "site-a AHU-1 discharge_air_static_pressure_setpoint",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 discharge_air_static_pressure_setpoint",
+          "markers": "point,his,discharge,air,pressure,sp",
+          "class": "discharge-air-pressure-sp",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "Pa",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "32725bf7-1137-503b-a25d-5ccdaf09ffff",
+      "tags": [
+        "point",
+        "his",
+        "chilled",
+        "water",
+        "leaving",
+        "temp",
+        "sensor"
+      ],
+      "dis": "CH-1 supply_chilled_water_temperature",
+      "units": "°F",
+      "kind": "Number",
+      "name": "chilled water leaving temp",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "32725bf7-1137-503b-a25d-5ccdaf09ffff",
+        "name": "site-a CH-1 supply_chilled_water_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 supply_chilled_water_temperature",
+          "markers": "point,his,chilled,water,leaving,temp,sensor",
+          "class": "",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "°F",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "c38dc056-aae7-5848-a0a8-5e2709702faf",
+      "tags": [
+        "point",
+        "his",
+        "chilled",
+        "water",
+        "entering",
+        "temp",
+        "sensor"
+      ],
+      "dis": "CH-1 return_chilled_water_temperature",
+      "units": "°F",
+      "kind": "Number",
+      "name": "chilled water entering temp",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "c38dc056-aae7-5848-a0a8-5e2709702faf",
+        "name": "site-a CH-1 return_chilled_water_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 return_chilled_water_temperature",
+          "markers": "point,his,chilled,water,entering,temp,sensor",
+          "class": "",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "°F",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "2935f525-8060-5d1a-a032-d3e49009c5eb",
+      "tags": [
+        "point",
+        "his",
+        "chilled",
+        "water",
+        "flow",
+        "sensor"
+      ],
+      "dis": "CH-1 chilled_water_volume_flow_rate",
+      "units": "gpm",
+      "kind": "Number",
+      "name": "chilled water flow",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "chilled-water-delta-flow-sensor",
+      "rec": {
+        "uuid": "2935f525-8060-5d1a-a032-d3e49009c5eb",
+        "name": "site-a CH-1 chilled_water_volume_flow_rate",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 chilled_water_volume_flow_rate",
+          "markers": "point,his,chilled,water,flow,sensor",
+          "class": "chilled-water-delta-flow-sensor",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "gpm",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "2fc22497-c5c1-5235-abb7-5db8e9a33a55",
+      "tags": [
+        "point",
+        "his",
+        "chilled",
+        "water",
+        "pump",
+        "run",
+        "cmd"
+      ],
+      "dis": "CH-1 chilled_water_pump_command",
+      "units": "%",
+      "kind": "Number",
+      "name": "chilled water pump run cmd",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "2fc22497-c5c1-5235-abb7-5db8e9a33a55",
+        "name": "site-a CH-1 chilled_water_pump_command",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 chilled_water_pump_command",
+          "markers": "point,his,chilled,water,pump,run,cmd",
+          "class": "",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "%",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "9a4b5015-928c-545d-a23b-da45036c089f",
+      "tags": [
+        "point",
+        "his",
+        "chiller",
+        "run",
+        "sensor"
+      ],
+      "dis": "CH-1 chiller_operating_status",
+      "units": "",
+      "kind": "Bool",
+      "name": "chiller run",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "9a4b5015-928c-545d-a23b-da45036c089f",
+        "name": "site-a CH-1 chiller_operating_status",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 chiller_operating_status",
+          "markers": "point,his,chiller,run,sensor",
+          "class": "",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Bool"
+        }
+      }
+    },
+    {
+      "uuid": "d8e72de5-9145-5591-a74b-3e6e69c3a954",
+      "tags": [
+        "point",
+        "his",
+        "elec",
+        "power",
+        "sensor"
+      ],
+      "dis": "CH-1 chiller_electric_power",
+      "units": "",
+      "kind": "Number",
+      "name": "elec power",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "total-active-ac-elec-power-sensor",
+      "rec": {
+        "uuid": "d8e72de5-9145-5591-a74b-3e6e69c3a954",
+        "name": "site-a CH-1 chiller_electric_power",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 chiller_electric_power",
+          "markers": "point,his,elec,power,sensor",
+          "class": "total-active-ac-elec-power-sensor",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "b5f1514d-5ad3-52e1-a8d6-a1030a7f29a3",
+      "tags": [
+        "point",
+        "his",
+        "weather",
+        "outside",
+        "air",
+        "temp",
+        "sensor"
+      ],
+      "dis": "Outside air temp (weather)",
+      "units": "°C",
+      "kind": "Number",
+      "name": "weather outside air temp",
+      "equipRef": "",
+      "weatherStationRef": "station-1",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "b5f1514d-5ad3-52e1-a8d6-a1030a7f29a3",
+        "name": "site-a weather weather_service_air_temperature",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "Outside air temp (weather)",
+          "markers": "point,his,weather,outside,air,temp,sensor",
+          "class": "",
+          "siteRef": "site-a",
+          "weatherStationRef": "station-1",
+          "unit": "°C",
+          "kind": "Number"
+        }
+      }
+    },
+    {
+      "uuid": "53b43a08-a7f4-5aa8-a7fc-1231c9c6ae25",
+      "tags": [
+        "point",
+        "his",
+        "fdd",
+        "fault_timeline"
+      ],
+      "dis": "AHU-1 FC1 fdd+fault_timeline",
+      "units": "",
+      "kind": "Number",
+      "name": "fdd fault_timeline",
+      "equipRef": "AHU-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "53b43a08-a7f4-5aa8-a7fc-1231c9c6ae25",
+        "name": "site-a AHU-1 FC1 fdd+fault_timeline",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "AHU-1 FC1 fdd+fault_timeline",
+          "markers": "point,his,fdd,fault_timeline",
+          "class": "",
+          "equipRef": "AHU-1",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Number",
+          "ruleRef": "FC1"
+        }
+      }
+    },
+    {
+      "uuid": "d1689f1e-77ef-5ed0-a58e-7ed286e12ece",
+      "tags": [
+        "point",
+        "his",
+        "fdd",
+        "fault"
+      ],
+      "dis": "CH-1 CHW-1 fdd+fault",
+      "units": "",
+      "kind": "Number",
+      "name": "fdd fault",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "d1689f1e-77ef-5ed0-a58e-7ed286e12ece",
+        "name": "site-a CH-1 CHW-1 fdd+fault",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 CHW-1 fdd+fault",
+          "markers": "point,his,fdd,fault",
+          "class": "",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Number",
+          "ruleRef": "CHW-1"
+        }
+      }
+    },
+    {
+      "uuid": "6d62f61e-d3a3-5c80-a24c-1b6a03847b3b",
+      "tags": [
+        "point",
+        "his",
+        "fdd",
+        "fault"
+      ],
+      "dis": "CH-1 SV-RANGE fdd+fault",
+      "units": "",
+      "kind": "Number",
+      "name": "fdd fault",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "6d62f61e-d3a3-5c80-a24c-1b6a03847b3b",
+        "name": "site-a CH-1 SV-RANGE fdd+fault",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 SV-RANGE fdd+fault",
+          "markers": "point,his,fdd,fault",
+          "class": "",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Number",
+          "ruleRef": "SV-RANGE",
+          "sensorRef": "2935f525-8060-5d1a-a032-d3e49009c5eb",
+          "roleRef": "chilled_water_volume_flow_rate",
+          "fddSummary": "sensor"
+        }
+      }
+    },
+    {
+      "uuid": "e8f35f0f-2b28-5096-a8c1-46a25ba28c1a",
+      "tags": [
+        "point",
+        "his",
+        "fdd",
+        "fault_timeline"
+      ],
+      "dis": "CH-1 SV-RANGE fdd+fault_timeline",
+      "units": "",
+      "kind": "Number",
+      "name": "fdd fault_timeline",
+      "equipRef": "CH-1",
+      "weatherStationRef": "",
+      "siteRef": "site-a",
+      "deviceRef": "",
+      "objectId": "",
+      "bacnet": "",
+      "cls": "",
+      "rec": {
+        "uuid": "e8f35f0f-2b28-5096-a8c1-46a25ba28c1a",
+        "name": "site-a CH-1 SV-RANGE fdd+fault_timeline",
+        "layer": "default",
+        "pointType": "POINT",
+        "attrs": {
+          "dis": "CH-1 SV-RANGE fdd+fault_timeline",
+          "markers": "point,his,fdd,fault_timeline",
+          "class": "",
+          "equipRef": "CH-1",
+          "siteRef": "site-a",
+          "unit": "",
+          "kind": "Number",
+          "ruleRef": "SV-RANGE",
+          "sensorRef": "2935f525-8060-5d1a-a032-d3e49009c5eb"
+        }
+      }
+    }
+  ]
+}

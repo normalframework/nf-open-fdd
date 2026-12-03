@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { coreSkip, coreUrl, CORE } from "./core.mjs";
 
 const require = createRequire(import.meta.url);
 const fdd = require("../hooks/fdd.js");
@@ -252,8 +253,8 @@ test("duckdb store: a fraction that becomes unknown is an explicit null that rep
 
 const MIN_CASES = [[20, 0.5], [10, 0.3], [10, 0.7], [7, 0.1], [3, 0.5], [10, 0], [10, 1], [1, 0.5], [0, 0.5], [null, 0.5], [1000, 0.001]];
 
-test("the JS renderer gives the SQL the Python renderer gives (band, gap, n_zones, min valid share)", () => {
-  const root = fileURLToPath(new URL("../..", import.meta.url));
+test("the JS renderer gives the SQL the Python renderer gives (band, gap, n_zones, min valid share)", { skip: coreSkip }, () => {
+  const root = CORE;
   const py = process.env.OPENFDD_PYTHON || "python3";
   const want = JSON.parse(execFileSync(py, ["-c", `import json, sys; sys.path.insert(0, ${JSON.stringify(root)})
 from open_fdd.analytics.sql_zone_fraction import render_zone_fraction_sql, min_valid_zones

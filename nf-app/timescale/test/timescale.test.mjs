@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { HAVE_CORE, coreSkip, coreUrl } from "../../tests/core.mjs";
 import { assertDisposable, createDb, dbNameFor, dropDb, guarded, newToken, OPT_IN, urlForDb } from "./disposable.mjs";
 
 const require = createRequire(import.meta.url);
@@ -25,7 +26,7 @@ const here = (f) => readFileSync(fileURLToPath(new URL(f, import.meta.url)), "ut
 const seedSql = here("./seed_nf_like.sql");
 const legacySql = here("./legacy_global_retention.sql");
 const legacyV3Sql = here("./legacy_v3_results.sql");
-const contractSources = JSON.parse(here("../../../sql/fdd/input_contract.json")).sources;
+const contractSources = HAVE_CORE ? JSON.parse(readFileSync(coreUrl("sql/fdd/input_contract.json"), "utf8")).sources : {};   // the pinned core checkout (scripts/fetch_core.py)
 
 const PGURL = process.env.PGURL;
 const TOKEN = newToken();
@@ -35,7 +36,8 @@ let admin = null;
 let raw = null;
 let db = null;
 let skip = false;
-if (process.env[OPT_IN] !== "1") skip = `${OPT_IN}=1 is not set (this suite creates and drops its own database on the server behind PGURL)`;
+if (!HAVE_CORE) skip = coreSkip;
+else if (process.env[OPT_IN] !== "1") skip = `${OPT_IN}=1 is not set (this suite creates and drops its own database on the server behind PGURL)`;
 else if (!PGURL) skip = "PGURL (admin connection) is not set (docker compose -f nf-app/timescale/test/docker-compose.yml up -d)";
 else {
   try {

@@ -36,10 +36,10 @@ if (!BASE) {
 const SPEC_PATH = path.resolve(arg("spec", path.join(HERE, "..", "..", "openapi", "open-fdd-ui-api.yaml")));
 const VIEWER = creds("viewer", "OFDD_CONTRACT_VIEWER", "viewer:viewer-demo");
 const OPERATOR = creds("operator", "OFDD_CONTRACT_OPERATOR", "operator:operator-demo");
-const ROLES_PATH = path.resolve(arg("roles", path.join(HERE, "..", "..", "roles", "openfdd-roles.json")));
+const ROLES_PATH = path.resolve(arg("roles", path.join(HERE, "..", "..", "nf-app", "static", "roles", "openfdd-roles.json")));
 const MANIFEST_PATH = arg("manifest", process.env.OFDD_CONTRACT_MANIFEST || "");
 
-// ---- vocabulary: roles/openfdd-roles.json is the only source of role names and unit spellings ----------------
+// ---- vocabulary: nf-app/static/roles/openfdd-roles.json is the only source of role names and unit spellings ----------------
 const rolesFile = JSON.parse(fs.readFileSync(ROLES_PATH, "utf8"));
 /** The wire unit of a roles-file QUDT unit: its local name (`unit:DEG_C` -> `DEG_C`), or null for none. */
 const qudtName = (u) => (u ? u.replace(/^unit:/, "") : null);
@@ -485,7 +485,7 @@ test("vocabulary: Unit is the roles file's QUDT local names plus HR and null, sa
   for (const [k, u] of Object.entries(rolesFile.units)) assert.equal(u.wire, qudtName(k), `roles file units.${k}.wire`);
   const fromRoles = new Set(rolesFile.roles.map((r) => qudtName(r.unit)).filter(Boolean));
   const want = [...new Set([...fromRoles, "HR"])].sort();
-  assert.deepEqual(U.enum.filter((x) => x !== null).sort(), want, "Unit enum vs roles/openfdd-roles.json");
+  assert.deepEqual(U.enum.filter((x) => x !== null).sort(), want, "Unit enum vs nf-app/static/roles/openfdd-roles.json");
   assert.ok(U.enum.includes(null), "Unit allows null for roles without a unit");
   // The mapping table: every QUDT unit row names the roles file's wire name and Haystack symbol.
   const rows = [...U.description.matchAll(/^\| `(unit:[^`]+)` \| `([^`]+)` \| (`[^`]*`|null) \|/gm)];

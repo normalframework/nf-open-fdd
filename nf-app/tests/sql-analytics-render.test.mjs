@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { coreSkip, coreUrl, CORE } from "./core.mjs";
 
 const require = createRequire(import.meta.url);
 const SA = require("../hooks/lib/sql-analytics.js");
-const root = fileURLToPath(new URL("../..", import.meta.url));
+const root = CORE;
 const py = process.env.OPENFDD_PYTHON || "python3";
 
 const pyRender = (code) => JSON.parse(execFileSync(py, ["-c", `import json, sys; sys.path.insert(0, ${JSON.stringify(root)})\n${code}`],
@@ -26,14 +27,14 @@ const plan = {
 const roles = [["AHU-1", "fan", "AHU-1/f"], ["AHU-1", "oat", "AHU-1/o"], ["AHU-1", "damper_position", "AHU-1/d"]];
 const pairs = [["AHU-1", "AHU-1/oat", "web", 5400000], ["AHU-2", "AHU-2/oat", "web", 1800000]];
 
-test("pyRepr matches Python repr for the floats the renderers emit", () => {
+test("pyRepr matches Python repr for the floats the renderers emit", { skip: coreSkip }, () => {
   const vals = [5.0, 0.638888889, 1500.0, 15.555555555555556, 1e-05, 0.0001, 2.0, 5.555555555555555, -3.25];
   const want = pyRender(`print(json.dumps([repr(float(v)) for v in ${JSON.stringify(vals)}]))`);
   assert.deepEqual(vals.map(SA.pyRepr), want);
 });
 
 for (const engine of ["sqlite", "postgres"]) {
-  test(`${engine}: runtime / mech / economizer / BAS-web render byte-identical to Python`, () => {
+  test(`${engine}: runtime / mech / economizer / BAS-web render byte-identical to Python`, { skip: coreSkip }, () => {
     const want = pyRender(`
 from open_fdd.analytics.sql_runtime import render_runtime_sql, render_skipped_sql
 from open_fdd.analytics.sql_mech_cooling import Plan, render_mech_bins_sql
@@ -83,7 +84,7 @@ test("renderers refuse bad input like the Python ones", () => {
 });
 
 // The zone percentile band and the box plot (#1854): the same text from both renderers.
-test("zone band renders byte-identical to Python", () => {
+test("zone band renders byte-identical to Python", { skip: coreSkip }, () => {
   const args = [[300, undefined], [900, 3], [0.5, 1]];
   const want = pyRender(`
 from open_fdd.analytics.sql_zone_band import render_zone_band_sql
@@ -94,7 +95,7 @@ print(json.dumps([render_zone_band_sql(300.0), render_zone_band_sql(900.0, 3), r
 });
 
 for (const engine of ["sqlite", "postgres"]) {   // as above: the JS duckdb text is the postgres one (epoch cast), not Python's epoch_ms
-  test(`${engine}: box plot stats and outliers render byte-identical to Python`, () => {
+  test(`${engine}: box plot stats and outliers render byte-identical to Python`, { skip: coreSkip }, () => {
     const proofMap = [["VAV-1", "AHU-1", 0], ["VAV-2", "AHU-1", 1], ["o'brien", "AHU-2", 0]];
     const roles = ["discharge_air_temperature", "supply_fan_speed_command"];
     const want = pyRender(`

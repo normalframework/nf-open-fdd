@@ -53,12 +53,8 @@ SHARED: dict[str, list[str]] = {
     "shared/hooks/open_meteo_weather.js": ["nf-app/hooks/weather.js"],
     "shared/types/shapes.d.ts": ["nf-app/types/shapes.d.ts"],
 }
-# #1649: the portable SQL analytics run in the NF analytics hook (hooks/lib/sql-analytics.js); pandas is the reference
-for _name in ("motor_weekly_runtime", "mech_cooling_oat_bins", "economizer_metrics", "economizer_points", "bas_vs_web_oat", "bas_vs_web_points", "zone_satisfied_fraction", "zone_percentile_band", "box_plot_stats", "box_plot_outliers"):
-    SHARED[f"sql/analytics/{_name}.sql"] = [f"nf-app/rules/analytics/{_name}.sql"]
-SHARED["sql/analytics/motor_weekly_runtime_skipped.sql"] = ["nf-app/rules/analytics/motor_weekly_runtime_skipped.sql"]
-# JSON: no banner (no comments). The Overview motor chart reads the same file as a script global (static/motor-roles.js)
-SHARED["sql/analytics/motor_roles.json"] = ["nf-app/rules/analytics/motor_roles.json", "nf-app/static/motor-roles.js"]
+# The SQL analytics under nf-app/rules/analytics (and static/motor-roles.js) are core-generated copies pinned in
+# core-pin.json (scripts/check_core_pin.py); they are no longer synced from here.
 for _name in ("nf.js", "model.js", "theme-init.js", "tree.css", "version.js",
               "app-core.js", "charts.js", "theme.js", "chart-page.js", "tree.js", "base.css"):
     SHARED[f"shared/static/{_name}"] = [f"nf-app/static/{_name}"]

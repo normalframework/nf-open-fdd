@@ -2,8 +2,8 @@
 // four rules and their daily results (FAULT, PASS, METRIC and NOT_ASSESSED). Deterministic: same data every run.
 // Equipment and point names are synthetic. Values are SI.
 //
-// Input names, units and value types come from the canonical role vocabulary (roles/openfdd-roles.json); rule
-// inputs and confirmation defaults come from the shipped rule catalog (sql/fdd/generated/fdd-catalog.json), whose
+// Input names, units and value types come from the canonical role vocabulary (nf-app/static/roles/openfdd-roles.json, the pinned core copy); rule
+// inputs and confirmation defaults come from the shipped rule catalog (nf-app/static/fdd-catalog.json, the pinned core copy), whose
 // legacy role keys are translated through the roles file's `legacy_keys`.
 import fs from "node:fs";
 import path from "node:path";
@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8"));
-const ROLES = readJson("roles/openfdd-roles.json");
-const CATALOG = readJson("sql/fdd/generated/fdd-catalog.json");
+const ROLES = readJson("nf-app/static/roles/openfdd-roles.json");
+const CATALOG = readJson("nf-app/static/fdd-catalog.json");
 
 /** role name -> {unit (QUDT local name or null), unit_display (Haystack symbol or null), value_type} */
 export const ROLE = new Map(ROLES.roles.map((r) => [r.role, {
