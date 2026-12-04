@@ -13,7 +13,9 @@
  * Hive columns are point_id and date (UTC). File columns: ts_ms, value, value_text, site_id,
  * equipment_id, role, kind (history|sensor|weather), unit, batch_id. A point id that is not a
  * safe path segment is stored as p-<sha256 32 hex>. Dedupe key is (kind, point_id, ts_ms);
- * the greatest batch_id wins. Rules see TEMP views over read_parquet for the window only.
+ * the greatest batch_id wins. The window is read from Parquet ONCE per load into TEMP tables (openfdd_window, history,
+ * weather, sensor_history); every rule and timeline query reads those tables, not the files (nf-open-fdd#6: as views,
+ * each of ~170 queries per equipment re-read, de-duplicated and pivoted every Parquet file).
  * retentionDays 0 keeps every date; the default is 90.
  */
 
@@ -239,10 +241,19 @@ async function flushSamples(conn, root, rows, ph = NO_TIMER) {
   return rows.length;
 }
 
-async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER) {
+/** A warm connection from an older build may still hold these names as TEMP VIEWs; a TABLE cannot replace a VIEW. */
+const INPUT_TABLES = ["openfdd_window", "history", "weather", "sensor_history"];
+async function dropOldInputViews(conn) {
+  const names = INPUT_TABLES.map(sqlStr).join(", ");
+  const r = await conn.runAndReadAll(`SELECT view_name FROM duckdb_views() WHERE temporary AND view_name IN (${names})`);
+  for (const [name] of r.getRows()) await conn.run(`DROP VIEW IF EXISTS ${String(name)}`);
+}
+
+async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds = null) {
+  await dropOldInputViews(conn);
   const files = ph.run("parquet.list_files", () => parquetFiles(root));
   if (!files.length) {
-    await conn.run(`CREATE OR REPLACE TEMP VIEW openfdd_window AS
+    await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_window AS
       SELECT * FROM (SELECT
         NULL::VARCHAR AS point_id, NULL::VARCHAR AS date, NULL::BIGINT AS ts_ms,
         NULL::DOUBLE AS value, NULL::VARCHAR AS value_text, NULL::VARCHAR AS site_id,
@@ -253,14 +264,18 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER) {
   const d0 = utcDate(fromMs);
   const d1 = utcDate(toMs > fromMs ? toMs - 1 : fromMs);
   const glob = path.join(root, "samples", "**", "*.parquet");
-  await conn.run(`CREATE OR REPLACE TEMP VIEW openfdd_window AS
+  // only this load's equipment (plus site weather): the table then holds one equipment's window, not the whole site's
+  const equipFilter = equipmentIds && equipmentIds.length
+    ? ` AND (kind = 'weather' OR equipment_id IN (${equipmentIds.map(sqlStr).join(", ")}))`
+    : "";
+  await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_window AS
     SELECT point_id, date, ts_ms, value, value_text, site_id, equipment_id, role, kind, unit, batch_id
     FROM (
       SELECT *, row_number() OVER (PARTITION BY kind, point_id, ts_ms ORDER BY batch_id DESC) AS rn
       FROM read_parquet(${sqlStr(glob)}, hive_partitioning = true, union_by_name = true)
       WHERE CAST(date AS VARCHAR) >= ${sqlStr(d0)} AND CAST(date AS VARCHAR) <= ${sqlStr(d1)}
     ) q
-    WHERE rn = 1 AND ts_ms >= ${Math.trunc(fromMs)} AND ts_ms < ${Math.trunc(toMs)}`);
+    WHERE rn = 1 AND ts_ms >= ${Math.trunc(fromMs)} AND ts_ms < ${Math.trunc(toMs)}${equipFilter}`);
 }
 
 async function viewHistory(conn, columns, equipmentIds, quoteId) {
@@ -272,7 +287,7 @@ async function viewHistory(conn, columns, equipmentIds, quoteId) {
   const where = equipmentIds.length
     ? `kind = 'history' AND equipment_id IN (${equipmentIds.map(sqlStr).join(", ")})`
     : "kind = 'history' AND false";
-  await conn.run(`CREATE OR REPLACE TEMP VIEW history AS
+  await conn.run(`CREATE OR REPLACE TEMP TABLE history AS
     SELECT equipment_id, CAST(to_timestamp(ts_ms / 1000.0) AS TIMESTAMPTZ) AS timestamp_utc${aggs.length ? ",\n" + aggs.join(",\n") : ""}
     FROM openfdd_window WHERE ${where}
     GROUP BY equipment_id, ts_ms`);
@@ -286,7 +301,7 @@ async function viewWeather(conn, columns, quoteId) {
     "weather_service_air_dew_point_temperature",
   ];
   const aggs = names.map((name) => `max(CASE WHEN role = ${sqlStr(name)} THEN value END) AS ${quoteId(name)}`);
-  await conn.run(`CREATE OR REPLACE TEMP VIEW weather AS
+  await conn.run(`CREATE OR REPLACE TEMP TABLE weather AS
     SELECT CAST(to_timestamp(ts_ms / 1000.0) AS TIMESTAMPTZ) AS timestamp_utc, ${aggs.join(", ")}
     FROM openfdd_window WHERE kind = 'weather'
     GROUP BY ts_ms`);
@@ -296,7 +311,7 @@ async function viewSensor(conn, equipmentIds) {
   const where = equipmentIds.length
     ? `kind = 'sensor' AND equipment_id IN (${equipmentIds.map(sqlStr).join(", ")})`
     : "kind = 'sensor' AND false";
-  await conn.run(`CREATE OR REPLACE TEMP VIEW sensor_history AS
+  await conn.run(`CREATE OR REPLACE TEMP TABLE sensor_history AS
     SELECT equipment_id, point_id AS series_id, role AS sensor_role, unit,
            CAST(to_timestamp(ts_ms / 1000.0) AS TIMESTAMPTZ) AS timestamp_utc, value
     FROM openfdd_window WHERE ${where}`);
@@ -348,8 +363,6 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   const fromMs = Number(input.window && input.window.from);
   const toMs = Number(input.window && input.window.to);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new Error("duckdb parquet load needs input.window {from, to} epoch ms");
-  await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph));
-  const cols = helpers.tableColumns(pack, input);
   const equipmentIds = [];
   const seenEquip = new Set();
   for (const row of input.history || []) {
@@ -357,6 +370,8 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
     if (id && !seenEquip.has(id)) { seenEquip.add(id); equipmentIds.push(String(id)); }
   }
   if (!equipmentIds.length && input.equipId) equipmentIds.push(String(input.equipId));
+  await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph, equipmentIds));
+  const cols = helpers.tableColumns(pack, input);
   await ph.run("parquet.view.history", () => viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId));
   await ph.run("parquet.view.weather", () => viewWeather(conn, cols.weather || [], helpers.quoteId));
   await ph.run("parquet.view.sensor", () => viewSensor(conn, equipmentIds));

@@ -43,8 +43,9 @@ test("parquet history survives a new connection and does not duplicate a row", o
     assert.equal(wide.length, 1);
     assert.equal(wide[0].ts, FROM);
     assert.equal(wide[0].fan_status, 1);
+    // the window is read from Parquet once per load; rule queries read the TEMP table, never the files (nf-open-fdd#6)
     const plan = await first.explain("SELECT count(*) FROM history");
-    assert.match(plan, /PARQUET|read_parquet/i);
+    assert.doesNotMatch(plan, /PARQUET|read_parquet/i);
     const cov = first.coverage(["11111111-1111-1111-1111-111111111111"]);
     assert.equal(cov["11111111-1111-1111-1111-111111111111"].min_ms, FROM);
     await first.close();
