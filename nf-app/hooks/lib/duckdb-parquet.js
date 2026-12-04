@@ -338,7 +338,7 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   const days = retentionOf(cfg);
   const samples = ph.run("parquet.samples", () => samplesFromInput(input));
   // the write lock is process-wide: a run that never releases it makes every later run wait here
-  const wait = ph.begin("parquet.lock_wait");
+  const wait = ph.begin("parquet.lock_wait", { always: true });   // the prime stall suspect: always name it
   await ph.run("parquet.sync", () => locked(async () => {
     wait.end();
     ph.run("parquet.layout", () => ensureLayout(root));
