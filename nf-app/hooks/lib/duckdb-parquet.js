@@ -271,7 +271,7 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds 
   await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_window AS
     SELECT point_id, date, ts_ms, value, value_text, site_id, equipment_id, role, kind, unit, batch_id
     FROM (
-      SELECT *, row_number() OVER (PARTITION BY kind, point_id, ts_ms ORDER BY batch_id DESC) AS rn
+      SELECT *, row_number() OVER (PARTITION BY kind, point_id, role, ts_ms ORDER BY batch_id DESC) AS rn
       FROM read_parquet(${sqlStr(glob)}, hive_partitioning = true, union_by_name = true)
       WHERE CAST(date AS VARCHAR) >= ${sqlStr(d0)} AND CAST(date AS VARCHAR) <= ${sqlStr(d1)}
     ) q
