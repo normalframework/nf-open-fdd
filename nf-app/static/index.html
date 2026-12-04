@@ -182,15 +182,27 @@
       <div class="fdd-list" id="fddList"></div>
     </section>
     <!-- the open rule: moved under its row in #fddList when a rule is opened -->
-    <section class="fdd-open" id="fddPlotPanel" hidden>
-      <h3><span id="fddPlotTitle">Rule plot</span> <span class="hint" id="fddPlotNote"></span>
-        <button class="btn" id="fddTuneOpen" type="button" title="Tune this rule for this site or equipment">Tune…</button>
-        <button class="btn" id="fddPlotClose" type="button">Close</button></h3>
+    <section class="fdd-open" id="fddPlotPanel" hidden role="region" aria-labelledby="fddPlotTitle" tabindex="-1">
+      <header class="fdd-head">
+        <div class="fdd-head-main">
+          <span class="fdd-head-id" id="fddPlotId"></span>
+          <h3 id="fddPlotTitle">Rule plot</h3>
+          <p class="fdd-head-equip" id="fddPlotEquip"></p>
+        </div>
+        <div class="fdd-head-verdict"><span class="fdd-badge" id="fddPlotVerdict"></span> <b id="fddPlotHours"></b></div>
+        <div class="fdd-head-actions">
+          <button class="btn" id="fddTuneOpen" type="button" title="Tune this rule for this site or equipment">Tune…</button>
+          <button class="btn" id="fddPlotClose" type="button" aria-label="Close rule detail (Esc)">Close</button>
+        </div>
+      </header>
+      <p class="fdd-what" id="fddWhat"></p>
       <div class="fdd-detail-grid">
-        <div><h4>SI thresholds</h4><div class="fdd-si" id="fddSiParams"></div></div>
-        <div><h4>Inputs</h4><div class="tags" id="fddInputs"></div></div>
+        <section aria-labelledby="fddThrHead"><h4 id="fddThrHead">Thresholds <span class="hint">read-only</span></h4><div class="fdd-si" id="fddSiParams"></div></section>
+        <section aria-labelledby="fddEpHead"><h4 id="fddEpHead">Fault episodes</h4><div class="fdd-eps" id="fddEpisodes"></div></section>
+        <section aria-labelledby="fddInHead"><h4 id="fddInHead">Inputs</h4><div class="tags" id="fddInputs"></div></section>
       </div>
       <div id="fddPlotRangeControl"></div><p id="fddPlotRangeStatus" class="hint" role="status"></p>
+      <p class="hint" id="fddPlotNote"></p>
       <div class="chart" id="fddPlot"></div>
     </section>
     <aside class="fdd-drawer" id="fddDrawer" hidden aria-label="Tune this rule">
