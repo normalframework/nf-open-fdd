@@ -314,7 +314,7 @@ async function createTimescale(pack, opts = {}) {
  * Offline: extension autoinstall and autoload are OFF, so DuckDB never downloads anything. ICU, Parquet and JSON are
  * statically linked in the 2.0.1 build. TimeZone is SET GLOBAL after creation: passing it as a create option makes
  * DuckDB try to autoinstall ICU from the network first. Without parquetDir, temp_directory is '' so the checker does
- * not spill. With parquetDir, spill goes only to <parquetDir>/tmp and is capped (max_temp_directory_size, default 1GB).
+ * not spill. With parquetDir, spill goes only to <parquetDir>/tmp, uncapped by default (maxTempDirectory caps it on a small host).
  *
  * Memory: no cap by default. DuckDB's own defaults apply (memory_limit 80 % of RAM, threads = cores). On a small
  * host (a 1 GB Raspberry Pi) set the app options duckdbMemoryLimit (e.g. "96MB") and duckdbThreads (e.g. 1), passed
@@ -353,10 +353,13 @@ function duckDbOptions(cfg = {}) {
   const options = { ...(mem !== null ? { memory_limit: mem.replace(/\s+/g, "") } : {}),
     ...(threads !== null ? { threads: String(threads) } : {}), ...extra, ...DUCKDB_SAFETY };
   if (cfg.tempDirectory) {
-    const cap = String(cfg.maxTempDirectory || "1GB").replace(/\s+/g, "");
-    if (!/^\d+(\.\d+)?(KB|MB|GB|KiB|MiB|GiB)$/i.test(cap)) throw new Error(`duckdb maxTempDirectory ${JSON.stringify(cap)}: use e.g. "1GB"`);
     options.temp_directory = String(cfg.tempDirectory);
-    options.max_temp_directory_size = cap;
+    // no spill cap by default (DuckDB's own limit applies); maxTempDirectory caps it on a small host
+    if (cfg.maxTempDirectory) {
+      const cap = String(cfg.maxTempDirectory).replace(/\s+/g, "");
+      if (!/^\d+(\.\d+)?(KB|MB|GB|KiB|MiB|GiB)$/i.test(cap)) throw new Error(`duckdb maxTempDirectory ${JSON.stringify(cap)}: use e.g. "1GB"`);
+      options.max_temp_directory_size = cap;
+    }
   }
   return options;
 }

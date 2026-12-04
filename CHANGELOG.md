@@ -6,6 +6,7 @@ Entries before 5.1.0 are in the core repository's changelog (the plugin lived th
 
 ## Unreleased
 
+- **DuckDB spill is uncapped by default.** With the Parquet store, spill goes to `<parquetDir>/tmp` with DuckDB's own limit (90 % of free disk) instead of a 1 GB cap that could fail a large run. Memory and thread caps stay opt-in app options for a small host (`duckdbMemoryLimit`, `duckdbThreads`); a spill cap is the engine option `maxTempDirectory`. Defaults assume a capable machine.
 - **Parquet dedup keeps every role of a shared point (#9).** One NF point bound to two roles (for example fan status as `supply_fan_operating_status` and `operating_status`) wrote two rows per timestamp with the same point id; the window dedup partitioned by (kind, point_id, ts_ms) and, on a multi-threaded engine, kept one role at random, so the other role's samples vanished and fault lanes changed from run to run. The partition now includes the role.
 
 - **DuckDB fdd hook no longer times out (#6).** The Parquet window is read once per equipment load into TEMP tables (only that equipment's points plus site weather); rules and timelines read the tables instead of re-reading every Parquet file per query. On a local NF 3.10 box with 38 equipment and 4,222 Parquet files, a run went from aborted at 300 s (about 60 s per equipment) to complete in 103 s (median 2.2 s per equipment), 700 rule runs, 0 errors.
