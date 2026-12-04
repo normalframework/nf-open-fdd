@@ -26,6 +26,7 @@
     "/hooks/lib/engine-build.js": "hooks/lib/engine-build.js",
     "/hooks/lib/engines.js": "hooks/lib/engines.js",
     "/hooks/lib/paging.js": "hooks/lib/paging.js",
+    "/hooks/lib/phase-timer.js": "hooks/lib/phase-timer.js",
     "/hooks/lib/role-limits.js": "hooks/lib/role-limits.js",
     "/hooks/lib/rule-tuning.js": "hooks/lib/rule-tuning.js",
     "/hooks/lib/zone-band.js": "hooks/lib/zone-band.js",

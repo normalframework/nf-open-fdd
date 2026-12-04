@@ -18,6 +18,7 @@ on:
       - "core-pin.json"
       - "VERSION"
       - ".github/workflows/nf-app-ci.yml"
+  workflow_dispatch:   # run by hand when a pull_request event does not start it
   pull_request:
     paths:
       - "nf-app/**"

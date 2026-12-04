@@ -323,6 +323,7 @@ async function createTimescale(pack, opts = {}) {
  * If the instance cannot be created, or @duckdb/node-api does not load, the run fails and does not switch engines.
  * The settings of the first engine of a process win until releaseDuckDb().
  */
+const { NO_TIMER } = require("./phase-timer");
 const DUCKDB_PACKAGE = "@duckdb/node-api";
 const DUCKDB_DEFAULTS = Object.freeze({ memoryLimit: null, threads: null });   // no cap: DuckDB's own defaults
 const DUCK_TYPE = { double: "DOUBLE", text: "VARCHAR", timestamp: "TIMESTAMPTZ" };
@@ -426,17 +427,49 @@ const duckRows = (reader) => reader.getRowObjectsJS().map((r) => {
   return o;
 });
 
+/**
+ * Read-only look at what an earlier (possibly aborted) run left in the Parquet store: lock / wal / temp / partial files in
+ * the store root and its tmp/ folder. Returns app-relative lines ("<parquetDir>/tmp/x (12 B, 3 min old)"), never an absolute
+ * host path. Deletes nothing and never throws.
+ */
+function storeLeftovers(root, nowMs = Date.now()) {
+  const fs = require("fs");
+  const path = require("path");
+  const lines = [];
+  const look = (dir, rel, any) => {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { return; }
+    for (const name of names.sort()) {
+      if (!any && !/\.(wal|lock|tmp|partial)$/i.test(name)) continue;
+      if (lines.length >= 10) return;
+      try {
+        const st = fs.statSync(path.join(dir, name));
+        lines.push(`<parquetDir>/${rel}${name} (${st.isDirectory() ? "dir" : st.size + " B"}, ${Math.max(0, Math.round((nowMs - st.mtimeMs) / 60e3))} min old)`);
+      } catch { /* vanished while listing */ }
+    }
+  };
+  look(root, "", false);
+  look(path.join(root, "tmp"), "tmp/", true);
+  return lines;
+}
+
 async function createDuckDb(pack, opts = {}) {
   const fs = require("fs");
   const path = require("path");
   const cfg = { ...(opts.config || {}) };
+  const ph = cfg.phase || NO_TIMER;   // optional phase timer from the fdd hook (diagnostics only)
   if (cfg.parquetDir) {
-    fs.mkdirSync(path.join(String(cfg.parquetDir), "tmp"), { recursive: true });
-    cfg.tempDirectory = path.join(String(cfg.parquetDir), "tmp");
+    ph.run("duckdb.store_check", () => {
+      const left = storeLeftovers(String(cfg.parquetDir));
+      ph.log(left.length ? `parquet store: files left by an earlier run: ${left.join("; ")}`
+        : "parquet store: no lock, wal, tmp or partial file left by an earlier run");
+      fs.mkdirSync(path.join(String(cfg.parquetDir), "tmp"), { recursive: true });
+      cfg.tempDirectory = path.join(String(cfg.parquetDir), "tmp");
+    });
   }
-  const state = await warmDuckDb(pack, cfg);
+  const state = await ph.run("duckdb.warm", () => warmDuckDb(pack, cfg), { detail: duck ? "warm instance of an earlier run in this process" : "new instance" });
   const { api } = state;
-  const conn = await state.instance.connect();
+  const conn = await ph.run("duckdb.connect", () => state.instance.connect());
   const parquet = cfg.parquetDir ? require("./duckdb-parquet") : null;
   let loaded = false;
   let closed = false;
@@ -547,4 +580,4 @@ async function createEngine({ kind, pack, ...opts }) {
   throw new Error(`unknown engine kind ${JSON.stringify(kind)} (runtime engines are "duckdb" and "timescale"; sqlite and pglite were removed)`);
 }
 
-module.exports = { createEngine, HELPERS, releaseDuckDb, duckDbOptions, DUCKDB_DEFAULTS, DUCKDB_SAFETY };
+module.exports = { createEngine, storeLeftovers, HELPERS, releaseDuckDb, duckDbOptions, DUCKDB_DEFAULTS, DUCKDB_SAFETY };
