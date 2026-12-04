@@ -202,6 +202,8 @@ test("duckdb options: no memory or thread cap by default; caps are validated whe
     const spill = duckDbOptions({ tempDirectory: "/tmp/openfdd-spill", maxTempDirectory: "1GB" });
     assert.equal(spill.temp_directory, "/tmp/openfdd-spill");
     assert.equal(spill.max_temp_directory_size, "1GB");
+    const open = duckDbOptions({ tempDirectory: "/tmp/openfdd-spill" });
+    assert.equal(open.max_temp_directory_size, undefined, "spill is uncapped unless maxTempDirectory is set");
     assert.equal(spill.autoinstall_known_extensions, "false");
   });
   withDuckEnv({ OPENFDD_DUCKDB_MEMORY_LIMIT: "512MB", OPENFDD_DUCKDB_THREADS: "4" }, () => {
