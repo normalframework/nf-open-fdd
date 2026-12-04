@@ -158,7 +158,59 @@ async function runFddNow() {
   }
 }
 
+/** The open rule's detail panel: header (id, name, equipment, verdict, fault hours), what it means, thresholds, episodes. */
+let fddDetail = null;
+function renderFddDetail() {
+  const d = fddDetail;
+  if (!d) return;
+  const { row, equipRec, entry } = d;
+  const system = typeof unitSystem === "function" ? unitSystem() : "si";
+  const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+  set("fddPlotId", row.rule.id);
+  set("fddPlotTitle", fddRuleTitle(row.rule));
+  set("fddPlotEquip", equipLabel(equipRec));
+  const status = entry ? entry.status : "";
+  const badge = $("fddPlotVerdict");
+  if (badge) { badge.className = `fdd-badge ${status}`; badge.textContent = status ? FDD_STATUS_ONE[status] : ""; }
+  set("fddPlotHours", entry && (entry.status === "fault" || entry.status === "pass") ? `${fddFormatHours(entry.faultHours ?? 0)} of fault`
+    : entry && entry.status === "metric" ? fddMetricText(entry, system) : entry && entry.reason ? entry.reason : "");
+  set("fddWhat", row.rule.description || "No description in the rule catalog.");
+  const controls = (globalThis.ofddPlotSpecData?.rule_tuning?.rules || {})[row.rule.id]?.controls || null;
+  const eff = typeof ofddTuning !== "undefined" && ofddTuning && ofddTuning.effectiveFor ? ofddTuning.effectiveFor(row.rule.id, idOf(equipRec)) : null;
+  const rows = fddThresholdRows(controls, eff, system);
+  const thr = $("fddSiParams");
+  if (thr) thr.innerHTML = rows.length
+    ? `<dl>${rows.map((r) => `<dt>${esc(r.name)}</dt><dd>${esc(r.text)}${r.isDefault ? '<span class="tag-default">default</span>' : `<span class="tag-site">${esc(r.source)}</span>`}</dd>`).join("")}</dl>
+      <p class="hint">${eff ? "This site's values." : "Shipped values."} Change them with Tune…</p>`
+    : '<p class="hint">No tunable parameters: this rule is fixed in the SQL.</p>';
+  const ep = $("fddEpisodes");
+  if (ep) {
+    const e = d.episodes;
+    const tz = siteTimeZone();
+    const when = (ms) => new Date(ms).toLocaleString(undefined, { timeZone: tz, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    ep.innerHTML = !e ? '<p class="hint">Loading…</p>'
+      : e.perSensor ? '<p class="hint">Per-sensor rule: see the fault lane under the chart.</p>'
+      : !e.total ? '<p class="hint">No fault in the selected range.</p>'
+      : `<dl>${e.shown.map((x) => `<dt>${esc(when(x.startMs))}</dt><dd>${esc(fddFormatHours(x.hours))}</dd>`).join("")}</dl>
+        <p class="hint">${e.total} episode${e.total === 1 ? "" : "s"}, ${esc(fddFormatHours(e.totalHours))} in range, longest first${e.more ? ` · ${e.more} more` : ""}</p>`;
+  }
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("ofdd-tuning-loaded", () => { if (activeRulePlot) renderFddDetail(); });
+  document.addEventListener("keydown", (ev) => {   // Esc closes the tuning drawer first, then the open rule; focus returns to its row
+    if (ev.key !== "Escape" || !activeRulePlot) return;
+    const drawer = $("fddDrawer");
+    if (drawer && !drawer.hidden) { drawer.hidden = true; return; }
+    const { ruleId, equipId } = activeRulePlot;
+    closeRulePlot(); renderFddList(fddView.entries);
+    const item = /** @type {HTMLElement[]} */ ([...document.querySelectorAll("#fddList .fdd-item")]).find((x) => x.dataset.rule === ruleId && x.dataset.equip === equipId);
+    const rowBtn = /** @type {HTMLElement|null|undefined} */ (item?.querySelector(".fdd-row"));
+    if (rowBtn) rowBtn.focus();
+  });
+}
+
 function closeRulePlot() {
+  fddDetail = null;
   fddPlotRead += 1;   // a range read still in flight for the old plot draws nothing
   activeRulePlot = null;
   fddView.open = null;
@@ -180,21 +232,19 @@ async function showRulePlot(ruleId, equipId) {
   const historyPoints = model.points.filter((p) => p.siteRef === scope.site && p.equipRef === equipId && has(p, "his"));
   renderRangeControl($("fddPlotRangeControl"), { key: "rulePlot", state: rangeState, siteTz,
     onChange: () => showRulePlot(ruleId, equipId).catch((e) => ($("fddPlotRangeStatus").textContent = `Could not load this range: ${e.message}`)) });
+  const sameRule = !!activeRulePlot && activeRulePlot.ruleId === ruleId && activeRulePlot.equipId === equipId;
   activeRulePlot = { ruleId, equipId };
   fddView.open = { ruleId, equipId };
   $("fddPlotPanel").hidden = false;
-  const controls = (globalThis.ofddPlotSpecData?.rule_tuning?.rules || {})[ruleId]?.controls || null;
-  const si = fddSiParameters(row.rule, controls);
-  $("fddSiParams").innerHTML = si.length ? `<p class="sub">${esc(row.rule.description || "")} (shipped values; the drawer shows this site's)</p><ul>${si.map((x) =>
-    `<li><span>${esc(x.name)}</span> <b>${esc(String(x.value))}</b> ${esc(x.unit)}</li>`).join("")}</ul>` : `<p class="sub">${esc(row.rule.description || "")} · no tunable thresholds</p>`;
+  fddDetail = { row, equipRec, entry: (fddView.entries || []).find((e) => e.ruleId === ruleId && e.equipId === equipId) || null, episodes: null };
+  renderFddDetail();
   $("fddInputs").innerHTML = (row.required || []).map((x) => fddChip(x, row.bound[x] || [], false)).join("") + (row.optional || []).map((x) => fddChip(x, row.bound[x] || [], true)).join("");
   if ($("fddDrawerTitle")) $("fddDrawerTitle").innerHTML = `Tune ${fddRuleCellHtml(row.rule)} <span class="sub">· ${esc(equipLabel(equipRec))}</span>`;
+  if (!sameRule && $("fddPlotPanel").focus) $("fddPlotPanel").focus({ preventScroll: true });   // keyboard users land in the panel; Esc returns to the row
   fddWriteUrl();
   if (typeof ofddTuning !== "undefined" && ofddTuning && ofddTuning.renderInline) {
     ofddTuning.renderInline({ site: scope.site, equip: equipId, equipLabel: equipLabel(equipRec), ruleId, bound: row.bound, catalog });
   }
-  $("fddPlotTitle").innerHTML = `${fddRuleCellHtml(row.rule)} <span class="sub">· ${esc(equipLabel(equipRec))}</span>`;
-  $("fddPlotNote").textContent = row.rule.description || "";
   $("fddPlotRangeStatus").textContent = "Resolving range…";
   if (typeof $("fddPlotPanel").scrollIntoView === "function") $("fddPlotPanel").scrollIntoView({ behavior: "smooth", block: "nearest" });
   let range;
@@ -207,7 +257,8 @@ async function showRulePlot(ruleId, equipId) {
   const hours = Math.max(1, (range.resolvedBounds.toMs - range.resolvedBounds.fromMs) / 3600e3);
   $("fddPlotRangeStatus").textContent = "Loading history…";
   const note = await fddRulePlot($("fddPlot"), { rule: row.rule, equipRec, bound: row.bound,
-    resultPoint: rcxResultPoint(model, equipRec, ruleId), model, hours, range, siteTz });
+    resultPoint: rcxResultPoint(model, equipRec, ruleId), model, hours, range, siteTz,
+    onLane: (lane) => { if (read === fddPlotRead && fddDetail) { fddDetail.episodes = lane == null ? { perSensor: true } : fddEpisodes(lane); renderFddDetail(); } } });
   if (read !== fddPlotRead) return;
   $("fddPlot").classList.add("rendered");
   $("fddPlotRangeStatus").textContent = "";

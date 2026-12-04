@@ -286,6 +286,7 @@
       st.limitsResp = null;
       st.status = "";
       drawInline();
+      announceLoaded(ctx);
       return;
     }
     let ruleAns = null;
@@ -335,6 +336,19 @@
     st.readOnlyReason = readOnly;
     st.status = "";
     drawInline();
+    announceLoaded(ctx);
+  }
+
+  /** Tell the FDD detail panel the saved values arrived (its read-only Thresholds section shows them). */
+  function announceLoaded(ctx) {
+    if (typeof document !== "undefined" && typeof CustomEvent === "function" && document.dispatchEvent) {
+      document.dispatchEvent(new CustomEvent("ofdd-tuning-loaded", { detail: { ruleId: ctx.ruleId, equip: ctx.equip } }));
+    }
+  }
+  /** Effective { params, sources } the tuning hook (or the shipped defaults) gave for the open rule, else null. */
+  function effectiveFor(ruleId, equip) {
+    const c = st.context;
+    return c && c.ruleId === ruleId && c.equip === equip && st.ruleResp && st.ruleResp.effective ? st.ruleResp.effective : null;
   }
 
   function drawInline() {
@@ -741,7 +755,7 @@
   const exported = {
     FIELDS, unitFor, unitLabel, displayRows, buildOverride, bandChartOption,
     sweepFieldsForRule, assessableSweepRoles, buildRuleOverride, resetSweepOverrideForRule, rollbackSweepOverrideForRule,
-    renderInline, render, cancelInline, callHook,
+    renderInline, render, cancelInline, callHook, effectiveFor,
     _setTransport: (fn) => { transport = fn; }, _state: () => st,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = exported;

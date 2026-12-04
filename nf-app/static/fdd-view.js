@@ -135,3 +135,74 @@ function fddSiParameters(rule, controls = null) {
   const p = (rule && rule.parameters) || {};
   return Object.entries(p).filter(([, v]) => typeof v === "number").map(([k, v]) => ({ name: k, key: k, value: Number(v.toFixed(4)), unit: "" }));
 }
+
+/** Hours in human form: 18.08 -> "18 h 05 min", 0.25 -> "15 min", 30 -> "30 h 00 min"; "–" when unknown. */
+function fddFormatHours(hours) {
+  const h = Number(hours);
+  if (hours == null || !Number.isFinite(h) || h < 0) return "–";
+  const total = Math.round(h * 60);
+  const whole = Math.floor(total / 60), min = total % 60;
+  return whole ? `${whole} h ${String(min).padStart(2, "0")} min` : `${min} min`;
+}
+
+/**
+ * Fault episodes from a fault lane [[ms, 1 | 0 | null]]: runs of 1 samples. An episode ends at the first non-1 sample, and the
+ * last one lasts one sample step. Longest first; `shown` is capped at `max`, `more` is how many were left out.
+ * @param {Array<[number, number|null]>} lane @param {number} [max]
+ */
+function fddEpisodes(lane, max = 5) {
+  const pts = (lane || []).filter((s) => s && Number.isFinite(Number(s[0]))).map((s) => [Number(s[0]), s[1]]).sort((a, b) => a[0] - b[0]);
+  const gaps = pts.slice(1).map((s, i) => s[0] - pts[i][0]).filter((g) => g > 0).sort((a, b) => a - b);
+  const step = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+  const all = [];
+  let start = null;
+  pts.forEach(([t, v], i) => {
+    if (v === 1 && start == null) start = t;
+    if (start != null && (v !== 1 || i === pts.length - 1)) {
+      const end = v === 1 ? t + step : t;
+      all.push({ startMs: start, durationMs: Math.max(0, end - start), hours: Math.max(0, end - start) / 3600e3 });
+      start = null;
+    }
+  });
+  all.sort((a, b) => b.durationMs - a.durationMs || a.startMs - b.startMs);
+  const cap = Math.max(0, max);
+  return { total: all.length, shown: all.slice(0, cap), more: Math.max(0, all.length - cap), totalHours: all.reduce((s, e) => s + e.hours, 0) };
+}
+
+// catalog control unit -> label shown for the SI value
+const FDD_THRESHOLD_UNITS = Object.freeze({ MIN: "min", SEC: "s", HR: "h", PA: "Pa", DEG_C: "°C", K: "K", PERCENT: "%",
+  "L-PER-SEC": "L/s", "KiloW-HR": "kWh", PPM: "ppm", "K-PER-HR": "K/h", NUM: "", unit: "", x: "" });
+
+function fddRound(v) { return Number(Number(v).toFixed(4)); }
+
+/**
+ * Read-only threshold rows for the detail panel: one per tuning control of the rule (plot-spec rule_tuning), the SI value with the
+ * unit, the display-system value in parentheses (ofddUnits), whether it is the shipped default and where it came from.
+ * `effective` = the tuning hook's { params, sources } for this site / equipment, or null (shipped values).
+ * Rules without controls give no rows; the caller says "fixed in the SQL".
+ * @param {Record<string, any>|null} controls @param {{ params?: Record<string, number>, sources?: Record<string, string> }|null} [effective]
+ * @param {string} [system] "imperial" | "si"
+ */
+function fddThresholdRows(controls, effective = null, system = "si") {
+  const params = (effective && effective.params) || {}, sources = (effective && effective.sources) || {};
+  const ou = typeof ofddUnits === "undefined" ? null : ofddUnits;
+  return Object.values(controls || {}).map((c) => {
+    const si = Number.isFinite(Number(params[c.key])) ? Number(params[c.key]) : c.default;
+    const unit = FDD_THRESHOLD_UNITS[c.unit] ?? "";
+    const isDefault = Math.abs(Number(si) - Number(c.default)) < 1e-9 * Math.max(1, Math.abs(Number(c.default)));
+    const row = { key: c.key, name: c.label || c.key, si, unit, isDefault, source: sources[c.key] || (isDefault ? "shipped" : "site") };
+    if (c.kind === "boolean") return { ...row, text: Number(si) ? "on" : "off", unit: "" };
+    let text = `${fddRound(si)}${unit ? ` ${unit}` : ""}`;
+    if (system === "imperial" && ou) {
+      let shown = null;
+      if (c.kind === "absolute_temperature") shown = ou.fromSI(si, "°C", "imperial");
+      else if (c.kind === "temperature_difference" || c.kind === "temperature_rate") {
+        const d = ou.deltaFromSI(si, "°C", "imperial");
+        shown = { value: d.value, unit: c.kind === "temperature_rate" ? "°F/h" : "°F" };
+      } else if (c.kind === "air_pressure" || c.kind === "hydronic_pressure") shown = ou.fromSI(si, "Pa", "imperial");
+      else if (c.kind === "volumetric_flow") shown = ou.fromSI(si, "L/s", "imperial");
+      if (shown && shown.value != null && shown.unit && shown.unit !== unit) text += ` (${fddRound(shown.value)} ${shown.unit})`;
+    }
+    return { ...row, text };
+  });
+}

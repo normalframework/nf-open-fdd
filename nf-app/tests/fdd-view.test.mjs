@@ -76,3 +76,42 @@ test("the FDD tab HTML: summary strip, one list, the open-rule panel, a tuning d
   assert.ok(!/All equipment in scope|all-devices view/.test(app));
   assert.match(app, /fddEquipsInScope = \(\) => \(tabEquip\(\) \?/, "the FDD list is one equipment, never all");
 });
+test("fddFormatHours: human hours and minutes", () => {
+  const f = get("fddFormatHours");
+  assert.equal(f(18 + 5 / 60), "18 h 05 min");
+  assert.equal(f(0.25), "15 min");
+  assert.equal(f(0), "0 min");
+  assert.equal(f(30), "30 h 00 min");
+  assert.equal(f(null), "–");
+  assert.equal(f(-1), "–");
+});
+
+test("fddEpisodes: runs of 1 in the lane, longest first, capped with a more count", () => {
+  const H = 3600e3;
+  const lane = [[0, 0], [H, 1], [2 * H, 1], [3 * H, 0], [4 * H, 1], [5 * H, null], [6 * H, 1], [7 * H, 1], [8 * H, 1]];
+  const e = get("fddEpisodes")(lane, 2);
+  assert.equal(e.total, 3);
+  assert.deepEqual(Array.from(e.shown, (x) => [x.startMs / H, x.hours]), [[6, 3], [1, 2]]);
+  assert.equal(e.more, 1);
+  assert.equal(e.totalHours, 6);
+  assert.equal(get("fddEpisodes")([]).total, 0);
+  assert.equal(get("fddEpisodes")([[0, 0], [H, 0]]).total, 0);
+});
+
+test("fddThresholdRows: SI value and unit, imperial in parentheses, default vs site value, none for a fixed rule", () => {
+  const ctx2 = vm.createContext({ console, URLSearchParams, URL });
+  for (const f of ["units.js", "plot-spec-data.js", "fdd-view.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx2, { filename: f });
+  const g = (n) => vm.runInContext(n, ctx2);
+  const controls = g("ofddPlotSpecData").rule_tuning.rules["AHU-DUCTHI"].controls;
+  const si = Array.from(g("fddThresholdRows")(controls, null, "si"), (r) => ({ ...r }));
+  const margin = si.find((r) => r.key === "duct_high_margin");
+  assert.equal(margin.text, "62.21 Pa");
+  assert.ok(margin.isDefault);
+  assert.equal(si.find((r) => r.key === "confirm_min").text, "5 min");
+  const ip = Array.from(g("fddThresholdRows")(controls, { params: { duct_high_margin: 100 }, sources: { duct_high_margin: "site" } }, "imperial"), (r) => ({ ...r }));
+  const m2 = ip.find((r) => r.key === "duct_high_margin");
+  assert.match(m2.text, /^100 Pa \(0\.4015 inH₂O\)$/);
+  assert.deepEqual([m2.isDefault, m2.source], [false, "site"]);
+  assert.equal(g("fddThresholdRows")(null).length, 0);
+  assert.equal(g("fddThresholdRows")({}).length, 0);
+});

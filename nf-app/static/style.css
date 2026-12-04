@@ -126,10 +126,22 @@ tr.clickable:hover td { background: var(--panel2); }
 .fdd-badge.insufficient { background: color-mix(in srgb, var(--warm) 18%, transparent); color: var(--warm); }
 .fdd-badge.metric { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .fdd-open { padding: 4px 14px 14px; border-top: 1px solid var(--cell-line); }
-.fdd-open h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; margin: 10px 0; }
-.fdd-detail-grid { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 14px; margin-bottom: 8px; }
-.fdd-detail-grid h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-.fdd-si ul { margin: 0; padding-left: 16px; font-size: 13px; }
+.fdd-head { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 16px; align-items: start; margin: 10px 0 6px; }
+.fdd-head h3 { font-size: 16px; margin: 0; line-height: 1.3; }
+.fdd-head-id { font: 600 12px ui-monospace, monospace; color: var(--muted); }
+.fdd-head-equip { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.fdd-head-verdict { display: flex; align-items: center; gap: 8px; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fdd-head-actions { display: flex; gap: 8px; }
+.fdd-what { margin: 0 0 12px; font-size: 13px; line-height: 1.5; max-width: 80ch; }
+.fdd-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 12px; }
+.fdd-detail-grid h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+.fdd-detail-grid h4 .hint { text-transform: none; letter-spacing: 0; }
+.fdd-si dl, .fdd-eps dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; font-size: 13px; }
+.fdd-si dd, .fdd-eps dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.fdd-si .tag-default { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--panel2); color: var(--muted); }
+.fdd-si .tag-site { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.fdd-si p, .fdd-eps p { margin: 6px 0 0; font-size: 12px; }
+@media (max-width: 640px) { .fdd-head { grid-template-columns: 1fr; } .fdd-head-actions { justify-content: flex-start; } }
 .fdd-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 92vw); overflow: auto; z-index: 50;
   background: var(--panel); border-left: 1px solid var(--line); box-shadow: -12px 0 30px rgba(0, 0, 0, .18); padding: 14px 16px; }
 .fdd-drawer h2 { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 15px; margin: 0 0 10px; }

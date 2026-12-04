@@ -323,9 +323,9 @@
    * With `model`, the lane is rcxFaultData(model, equipRec, rule.id, hours): the hook's per-timestamp confirmed-fault
    * timeline (1 / 0 / gap), falling back (labelled approximate, drawn dashed) to the rolling fault_pct point.
    * Without `model` only the caller's `resultPoint` is available, so the lane is that fallback.
-   * @param {HTMLElement} el @param {{rule?: any, equipRec?: any, bound?: Record<string, any[]>, resultPoint?: any, model?: any, hours?: number, range?: any, siteTz?: string}} [o]
+   * @param {HTMLElement} el @param {{rule?: any, equipRec?: any, bound?: Record<string, any[]>, resultPoint?: any, model?: any, hours?: number, range?: any, siteTz?: string, onLane?: ((lane: any[]|null) => void)|null}} [o]
    */
-  async function fddRulePlot(el, { rule, equipRec, bound = {}, resultPoint = null, model = null, hours = 168, range = null, siteTz = "UTC" } = {}) {
+  async function fddRulePlot(el, { rule, equipRec, bound = {}, resultPoint = null, model = null, hours = 168, range = null, siteTz = "UTC", onLane = null } = {}) {
     const wanted = [...new Set([...(rule.required_roles || []), ...(rule.optional_roles || [])])];
     const roles = fddPlotExpandRoles(rule.id, wanted, bound).filter((r) => bound[r] && bound[r].length);
     const sensorSweep = /^SV-(RATE|RANGE|FLATLINE|SPIKE|STALE)$/.test(String(rule.id || ""));
@@ -368,6 +368,7 @@
         lane = rcxFaultLaneFromResult(rcxCurrentOutputSeries(resultPoint, data.get(resultPoint.uuid) || [], 3600));
       } else lane = rcxFaultLaneFromResult(null, true);
     }
+    if (typeof onLane === "function") onLane(sensorResults.length ? null : lane);   // the episodes list reads the lane the chart draws
     const groups = new Map();
     pts.forEach((p) => {
       const role = pointRoles.get(p.uuid) || roles.find((r) => bound[r].includes(p)) || "sensor";
