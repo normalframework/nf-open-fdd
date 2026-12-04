@@ -20,6 +20,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { NO_TIMER } = require("./phase-timer");
 
 const FORMAT = "openfdd.parquet.v1";
 const LAYOUT_VERSION = 1;
@@ -202,12 +203,14 @@ async function insertBatch(conn, rows, batchId) {
   }
 }
 
-async function flushSamples(conn, root, rows) {
+async function flushSamples(conn, root, rows, ph = NO_TIMER) {
   if (!rows.length) return 0;
   const batchId = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString("hex")}`;
-  await insertBatch(conn, rows, batchId);
+  await ph.run("parquet.write.batch", () => insertBatch(conn, rows, batchId), { detail: `${rows.length} rows` });
   const seen = new Set();
   for (const row of rows) seen.add(row.point_id + "\0" + row.date);
+  const files = ph.begin("parquet.write.files", { detail: `${seen.size} files` });
+  try {
   for (const key of seen) {
     const [pointId, date] = key.split("\0");
     const dir = path.join(root, "samples", `point_id=${pointId}`, `date=${date}`);
@@ -221,19 +224,23 @@ async function flushSamples(conn, root, rows) {
     ) TO ${sqlStr(partial)} (FORMAT parquet, COMPRESSION zstd)`);
     fs.renameSync(partial, finalPath);
   }
-  const doc = loadCheckpoint(root);
-  for (const row of rows) {
-    const rec = doc.points[row.raw_id] || { min_ms: row.ts_ms, max_ms: row.ts_ms };
-    rec.min_ms = Math.min(rec.min_ms, row.ts_ms);
-    rec.max_ms = Math.max(rec.max_ms, row.ts_ms);
-    doc.points[row.raw_id] = rec;
-  }
-  saveCheckpoint(root, doc);
+  } catch (e) { files.fail(e); throw e; }
+  files.end();
+  ph.run("parquet.write.checkpoint", () => {
+    const doc = loadCheckpoint(root);
+    for (const row of rows) {
+      const rec = doc.points[row.raw_id] || { min_ms: row.ts_ms, max_ms: row.ts_ms };
+      rec.min_ms = Math.min(rec.min_ms, row.ts_ms);
+      rec.max_ms = Math.max(rec.max_ms, row.ts_ms);
+      doc.points[row.raw_id] = rec;
+    }
+    saveCheckpoint(root, doc);
+  });
   return rows.length;
 }
 
-async function viewWindow(conn, root, fromMs, toMs) {
-  const files = parquetFiles(root);
+async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER) {
+  const files = ph.run("parquet.list_files", () => parquetFiles(root));
   if (!files.length) {
     await conn.run(`CREATE OR REPLACE TEMP VIEW openfdd_window AS
       SELECT * FROM (SELECT
@@ -326,18 +333,22 @@ async function scalar(conn, sql) {
  * Returns history rows plus sensor rows visible in the window (0 when both are empty).
  */
 async function loadWindow(conn, api, pack, input, cfg, helpers) {
+  const ph = cfg.phase || NO_TIMER;   // optional phase timer from the fdd hook (diagnostics only)
   const root = String(cfg.parquetDir);
   const days = retentionOf(cfg);
-  const samples = samplesFromInput(input);
-  await locked(async () => {
-    ensureLayout(root);
-    enforceRetention(root, days);
-    await flushSamples(conn, root, samples);
-  });
+  const samples = ph.run("parquet.samples", () => samplesFromInput(input));
+  // the write lock is process-wide: a run that never releases it makes every later run wait here
+  const wait = ph.begin("parquet.lock_wait");
+  await ph.run("parquet.sync", () => locked(async () => {
+    wait.end();
+    ph.run("parquet.layout", () => ensureLayout(root));
+    ph.run("parquet.prune", () => enforceRetention(root, days), { detail: `${days} days` });
+    await flushSamples(conn, root, samples, ph);
+  }));
   const fromMs = Number(input.window && input.window.from);
   const toMs = Number(input.window && input.window.to);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new Error("duckdb parquet load needs input.window {from, to} epoch ms");
-  await viewWindow(conn, root, fromMs, toMs);
+  await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph));
   const cols = helpers.tableColumns(pack, input);
   const equipmentIds = [];
   const seenEquip = new Set();
@@ -346,14 +357,16 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
     if (id && !seenEquip.has(id)) { seenEquip.add(id); equipmentIds.push(String(id)); }
   }
   if (!equipmentIds.length && input.equipId) equipmentIds.push(String(input.equipId));
-  await viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId);
-  await viewWeather(conn, cols.weather || [], helpers.quoteId);
-  await viewSensor(conn, equipmentIds);
-  for (const [table, spec] of Object.entries(cols)) {
-    if (PARQUET_TABLES.has(table)) continue;
-    await scratch(conn, api, table, spec, input[helpers.TABLE_INPUT_KEY[table]] || [], helpers);
-  }
-  const historyRows = await scalar(conn, "SELECT count(*) FROM history");
+  await ph.run("parquet.view.history", () => viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId));
+  await ph.run("parquet.view.weather", () => viewWeather(conn, cols.weather || [], helpers.quoteId));
+  await ph.run("parquet.view.sensor", () => viewSensor(conn, equipmentIds));
+  await ph.run("parquet.scratch", async () => {
+    for (const [table, spec] of Object.entries(cols)) {
+      if (PARQUET_TABLES.has(table)) continue;
+      await scratch(conn, api, table, spec, input[helpers.TABLE_INPUT_KEY[table]] || [], helpers);
+    }
+  });
+  const historyRows = await ph.run("parquet.count", () => scalar(conn, "SELECT count(*) FROM history"));
   const sensorRows = await scalar(conn, "SELECT count(*) FROM sensor_history");
   return historyRows + sensorRows;
 }

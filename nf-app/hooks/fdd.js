@@ -95,6 +95,7 @@ const ruleTuning = require('./lib/rule-tuning.js');
 const zoneBand = require('./lib/zone-band.js');
 const SA = require('./lib/sql-analytics.js');
 const engineBuild = require('./lib/engine-build.js');
+const { createPhaseTimer } = require('./lib/phase-timer.js');
 // ---- shared code with the UI ------------------------------------------------------
 /** model.js + fdd.js run unchanged in a sandbox: one binding implementation for UI and hook. */
 function loadShared() {
@@ -1191,11 +1192,25 @@ function parquetDirOf(config) {
  * @param {{ sdk: any, config?: FddConfig, createEngine?: Function, pack?: any, now?: number,
  *   hasDuckdb?: Function, buildId?: string }} args
  */
-async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn, now = Date.now(), hasDuckdb, buildId }) {
+async function runFdd(args) {
+  const sdk = args.sdk;
+  // Phase timing (lib/phase-timer.js): start/end lines through the hook's own log, one summary line at the end.
+  const timer = createPhaseTimer((m) => (sdk.logEvent ? sdk.logEvent(m) : console.log(m)));
+  try { return await runFddRun({ ...args, timer }); } finally { timer.finish(); }
+}
+
+/**
+ * @param {{ sdk: any, config?: FddConfig, createEngine?: Function, pack?: any, now?: number,
+ *   hasDuckdb?: Function, buildId?: string, timer: ReturnType<typeof createPhaseTimer> }} args
+ */
+async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: packIn, now = Date.now(), hasDuckdb, buildId, timer }) {
   const makeEngine = createEngine || require('./lib/engines.js').createEngine;
   // NF hands the app options over as ctx.config: strings for numbers and JSON (lib/settings.js converts them)
-  const config = /** @type {FddConfig} */ (settings.normalizeConfig(rawConfig));
-  settings.zoneMinValidShare(config);   // a bad option fails the run up front, naming it (not once per equipment)
+  const config = timer.run('config.parse', () => {
+    const c = /** @type {FddConfig} */ (settings.normalizeConfig(rawConfig));
+    settings.zoneMinValidShare(c);   // a bad option fails the run up front, naming it (not once per equipment)
+    return c;
+  });
   const http = sdk.http;
   const log = (m) => (sdk.logEvent ? sdk.logEvent(m) : console.log(m));
   // the app option `schedule` (the calendar as JSON; the DuckDB home of OCC-CALENDAR): an invalid one is logged and ignored
@@ -1206,15 +1221,14 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
   const probe = hasDuckdb || (createEngine ? () => ({ ok: true, reason: '' }) : undefined);
   let kind, engineNote;
   try {
-    ({ kind, note: engineNote } = await pickEngine(http, config.engine, config.timescale, probe, buildId));
+    ({ kind, note: engineNote } = await timer.run('engine.pick', () => pickEngine(http, config.engine, config.timescale, probe, buildId)));
   } catch (e) {
     const message = (e && e.message) || String(e);
     log(message);
     return engineStopped(message, config);
   }
   if (engineNote) log(engineNote);
-  const shared = loadShared();
-  const pack = packIn || loadPack(kind);
+  const { shared, pack } = timer.run('pack.load', () => ({ shared: loadShared(), pack: packIn || loadPack(kind) }));
   const step = pack.poll_seconds;
   const windowHours = Number(config.windowHours) > 0 ? Number(config.windowHours) : 24;
   const to = Math.floor(now / (step * 1e3)) * step * 1e3;
@@ -1222,7 +1236,7 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
   const grid = [];
   for (let t = from; t < to; t += step * 1e3) grid.push(t);
 
-  const model = await loadModel(http, shared);
+  const model = await timer.run('model.read', () => loadModel(http, shared));
   const weatherOn = settings.weatherEnabled(config);
   if (!weatherOn) model.points = model.points.filter((p) => !shared.has(p, 'weather'));   // stale after the hook was switched off
   const modelProblem = modelProblemOf(model);
@@ -1256,12 +1270,12 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
   const parquetDir = kind === 'duckdb' ? parquetDirOf(config) : '';
   const retentionDays = config.parquetRetentionDays == null ? 90 : Number(config.parquetRetentionDays);
   if (kind === 'duckdb') log(`engine duckdb: @duckdb/node-api ${duckdbPin()}, parquet ${parquetDir}, retention ${retentionDays} days`);
-  const engine = await makeEngine({ kind, pack, config: kind === 'duckdb'
+  const engine = await timer.run('engine.create', () => makeEngine({ kind, pack, config: kind === 'duckdb'
     ? { memoryLimit: config.duckdbMemoryLimit, threads: config.duckdbThreads,
-        timescale: config.timescale, parquetDir, retentionDays }
-    : config.timescale });
+        timescale: config.timescale, parquetDir, retentionDays, phase: timer }
+    : config.timescale }));
   try {
-    const tuning = await loadRoleLimitOverrides({ engine, pack, log, scheduleOption });
+    const tuning = await timer.run('tuning.load', () => loadRoleLimitOverrides({ engine, pack, log, scheduleOption }));
     summary.role_limits = tuning.summary;
     for (const equipRec of model.equips) {
       const equipId = shared.idOf(equipRec);
@@ -1279,6 +1293,8 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
         defaultReason = detail;
         if (eligible) summary.skipped.push({ site: siteId, equip: equipId, kind, detail });
       };
+      // always names itself: the last `phase start: equip [id]` in the log says which equipment a stall is in
+      const equipPhase = timer.begin('equip', { detail: equipId, always: true });
       try {
         const bound = shared.equipRules(equipRec, model, shared.catalog).filter((r) => pack.rules[r.rule.id]);
         if (bound.some((r) => [...r.required, ...r.optional].includes('weather_service_air_temperature'))) {
@@ -1310,8 +1326,8 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
         const zsfRules = runnable.filter((r) => r.optional.includes(ZONE_FRACTION_ROLE) || r.required.includes(ZONE_FRACTION_ROLE));
         if (zsfRules.length) {
           const band = siteZoneBandFor(tuning, siteId);
-          const z = await siteZoneFraction({ http, engine, model, shared, siteId, band, from, to, step, cache: zoneCache, log, warned: warnedUnits,
-            assumeSingle: settings.assumeSingleFeeder(config), minValidShare: settings.zoneMinValidShare(config) });
+          const z = await timer.run('site.zone_fraction', () => siteZoneFraction({ http, engine, model, shared, siteId, band, from, to, step, cache: zoneCache, log, warned: warnedUnits,
+            assumeSingle: settings.assumeSingleFeeder(config), minValidShare: settings.zoneMinValidShare(config) }), { detail: siteId || 'site' });
           if (!zoneLogged.has(siteId)) {
             zoneLogged.add(siteId);
             summary.zone_fraction[siteId || ''] = { available: z.available, reason: z.reason, zones: z.zones, unbound: z.unbound, skipped: z.skipped, unfed: z.unfed, ahus: z.ahus, band: z.band, min_valid_share: z.minValidShare, scopes: z.scopes };
@@ -1386,7 +1402,7 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
           try {
             let calendar = null;
             try { calendar = tuning.occupancyCalendar(siteId); } catch (e) { log(`${siteId || 'site'}: occupancy calendar unreadable (${errText(e)}); falling back to the schedule option, NF schedule or default`); }
-            occ = await siteOccupancy({ http, model, shared, siteId, cache: occCache, config, calendar, scheduleOption });
+            occ = await timer.run('occupancy.synth', () => siteOccupancy({ http, model, shared, siteId, cache: occCache, config, calendar, scheduleOption }));
             if (!occCache.logged.has(siteId)) {
               occCache.logged.add(siteId);
               log(`${siteId || 'site'}: occupancy_status synthesized from ${occ.source} (${occ.label}, ${occ.tz}, zone from ${occ.tz_source})`);
@@ -1404,9 +1420,9 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
           for (const [role, count] of Object.entries(sensorPlan.skipped)) summary.roles_skipped_by_unit[role] = (summary.roles_skipped_by_unit[role] || 0) + count;
           const pointMeta = Object.fromEntries([...Object.values(roles), ...sweepSensors.map((s) => s.point)]
             .map((p) => [p.uuid, { name: p.name, dis: p.dis, kind: p.kind }]));
-          loadedRows = await engine.load({ equipId, siteId, roleToUuid, unitsByUuid, pointMeta,
+          loadedRows = await timer.run('engine.load', () => engine.load({ equipId, siteId, roleToUuid, unitsByUuid, pointMeta,
             sensorSeries: sensorPlan.sensorSeries, fractionRoles: [...si.scaled], booleanRoles: [...si.bool],
-            percentRoles: [...si.percent], raisedRoles: [...si.raised], from, to, stepSec: step });
+            percentRoles: [...si.percent], raisedRoles: [...si.raised], from, to, stepSec: step }));
           declaredSweep = sensorPlan.sensorSeries.length;   // the engine also fills sweep_series over [from, to) (#1673)
           if (loadedRows && occ && engine.occupancy) await engine.occupancy(equipId, occ.at);   // #1636: same occupancy_status as the other engines
           if (loadedRows && zsf && engine.zoneFraction) {   // the site zone fraction, same values as DuckDB
@@ -1422,7 +1438,7 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
           // wrote them (the band or the zone histories may have changed since), so every row of the window is written again
           if (typeof engine.coverage === 'function' && !zsf) {
             try {
-              const cov = await engine.coverage(uuids);
+              const cov = await timer.run('parquet.coverage', () => engine.coverage(uuids), { detail: `${uuids.length} points` });
               const rows = uuids.map((id) => cov[id]);
               const gap = rows.some((r) => !r || r.min_ms == null || r.min_ms > from);
               if (!gap && rows.length) fetchFrom = Math.min(to, Math.min(...rows.map((r) => r.max_ms)) + step * 1000);
@@ -1433,7 +1449,7 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
           }
           const hist = fetchFrom >= to
             ? Object.fromEntries(uuids.map((u) => [u, new Map()]))
-            : await fetchHistory(http, uuids, fetchFrom, to, step);
+            : await timer.run('history.fetch', () => fetchHistory(http, uuids, fetchFrom, to, step), { detail: `${uuids.length} points` });
           newestHere = newestOfHistory(hist);
           const input = buildInput({ equipId, siteId, roles, hist, grid, pack, si, occ: occ && occ.at, zsf: zsf && zsf.at });
           const long = buildSensorInput({ equipId, sensors: sweepSensors, hist, grid, catalog: shared.catalog, log, warned: warnedUnits });
@@ -1449,10 +1465,10 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
           input.siteId = siteId;
           input.equipId = equipId;
           input.window = { from, to };
-          const loaded = await engine.load(input);
+          const loaded = await timer.run('engine.load', () => engine.load(input));
           loadedRows = typeof loaded === 'number' ? loaded : input.history.length + input.sensorHistory.length;
           if (fetchFrom > from && typeof engine.windowHistory === 'function') {
-            const wide = await engine.windowHistory(equipId);
+            const wide = await timer.run('engine.window_history', () => engine.windowHistory(equipId));
             histByTs = new Map((wide || []).map((row) => [row.ts, row]));
           } else {
             histByTs = new Map(input.history.map((row) => [row.ts, row]));
@@ -1484,7 +1500,7 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
           if (zb) log(`${equipId} ${r.rule.id}: occupied zone range ${zb.lo_c.toFixed(3)}..${zb.hi_c.toFixed(3)} degC from the ${zb.source === "app_option_schedule" ? "schedule app option" : `site calendar (rev ${zb.revision})`}; applied: ${Object.entries(zb.applied).map(([k, v]) => `${k}=${Number(v).toFixed(3)}`).join(', ') || 'none (rule tuning wins)'}`);
           let rows;
           try {
-            rows = await engine.query(r.rule.id, tunedHere ? { sql: tunedHere.sql, timeline_sql: tunedHere.timeline_sql } : undefined);
+            rows = await timer.run('rule.sql', () => engine.query(r.rule.id, tunedHere ? { sql: tunedHere.sql, timeline_sql: tunedHere.timeline_sql } : undefined), { detail: `${equipId} ${r.rule.id}` });
           } catch (e) {
             summary.errors++;
             reasons.set(r.rule.id, `rule error: ${errText(e)}`);
@@ -1571,7 +1587,7 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
           if (out.status !== 'not-assessed') values.push({ uuid, value: out.value });
           if (out.kind === 'fault' && !noProof && !config.dryRun && engine.timeline && pack.rules[r.rule.id].timeline_sql) {
             try {
-              const timelineRows = await engine.timeline(r.rule.id, tunedHere ? { sql: tunedHere.sql, timeline_sql: tunedHere.timeline_sql } : undefined);
+              const timelineRows = await timer.run('rule.timeline', () => engine.timeline(r.rule.id, tunedHere ? { sql: tunedHere.sql, timeline_sql: tunedHere.timeline_sql } : undefined), { detail: `${equipId} ${r.rule.id}` });
               const sensorTimelineRows = timelineRows?.some((x) => x.series_id) ? timelineRows : null;
               if (sensorTimelineRows) {
                 const timelineBySeries = new Map();
@@ -1646,7 +1662,9 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
         summary.errors++;
         defaultReason = `run error: ${errText(e)}`;
         log(`${equipId}: ${errText(e)}`);
+        equipPhase.fail(e);
       } finally {
+        equipPhase.end();
         // previously published results this run did not refresh: flag, never overwrite with a number
         const stale = [];
         for (const [uuid, prev] of model.results) {
@@ -1677,23 +1695,23 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
     }
     if (!config.dryRun) {
       const retryMs = Number(config.writeRetryMs) >= 0 && config.writeRetryMs != null ? Number(config.writeRetryMs) : RETRY_BASE_MS;
-      await flushWrites(http, queue, summary, log, retryMs);
+      await timer.run('results.write', () => flushWrites(http, queue, summary, log, retryMs), { detail: `${queue.meta.length} records, ${queue.values.length} values` });
     }
     if (kind === 'timescale' && engine.newestSample && seenUuids.size) {   // freshness of the source the engine reads
       try { sourceNewest = maxOrNull([sourceNewest, await engine.newestSample([...seenUuids])]); } catch (e) { log(`newest-sample lookup failed: ${errText(e)}`); }
     }
     if (engine.maybeEnforceCap && !config.dryRun) {   // retention cap (a no-op when the TimescaleDB job exists)
-      try { summary.cap = await engine.maybeEnforceCap(); } catch (e) { summary.errors++; log(`size cap: ${errText(e)}`); }
+      try { summary.cap = await timer.run('engine.cap', () => engine.maybeEnforceCap()); } catch (e) { summary.errors++; log(`size cap: ${errText(e)}`); }
     }
   } finally {
-    await engine.close();
+    await timer.run('engine.close', () => engine.close());
     // Small edges: hand freed engine memory back now rather than at the next GC.
     if (typeof global.gc === 'function') global.gc();
   }
   const faults = summary.results.filter((r) => r.fault && r.value > 0);
   if (config.bacnet && config.bacnet.enabled && !config.dryRun) {
     try {
-      summary.bacnet = await exportToBacnet(http, summary.results, config.bacnet, log);
+      summary.bacnet = await timer.run('bacnet.export', () => exportToBacnet(http, summary.results, config.bacnet, log));
     } catch (e) {
       summary.errors++;
       log(`BACnet export: ${errText(e)}`);
@@ -1723,6 +1741,7 @@ async function runFdd({ sdk, config: rawConfig = {}, createEngine, pack: packIn,
     summary.airref_vavs = summary.airref_vavs.size;
   }
   for (const line of runReport(summary, windowHours)) log(line);
+  timer.finish();   // the phase summary stays just above the run's final summary line (that one is the last line of the log)
   log(`open-fdd ${kind}: ${summary.equips} equips, ${summary.rules} rule runs, ${summary.errors} errors, `
     + `${faults.length} with fault time, ${summary.written} values written (window ${windowHours} h); `
     + `ok ${st.ok}, fault ${st.fault}, not-assessed ${reportedNa}, stale ${reportedStale} (equipment ${st.stale}, sensor ${sensorStale}); `

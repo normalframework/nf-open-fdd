@@ -159,3 +159,12 @@ Cloud backup itself works: it uploads about daily; contents are configuration, n
   uploading a release with a newer schema requirement (#1570).
 - **Live patching is last resort.** Capture with a read-only file GET first, patch one file, commit on a patch branch (HTML without `?v=` stamps), restart before verify, and do not rewrite push-manifest hashes until the deploying revision contains the fix. See repo-root `AGENTS.md`.
 - **NF aborts a hook run after 5 minutes** (`STATE_ABORTED`, "timeout exceeded"). Engines run uncapped by default: a 256MB / 2-thread DuckDB default made the hourly fdd run time out. Set `duckdbMemoryLimit` / `duckdbThreads` only on a small host, and never reintroduce a default cap.
+- **Read the phase lines to find a stalled `fdd` run.** Each phase of the run logs `phase start: <name>` and, when it
+  finishes, `phase end: <name> <ms> ms`; a phase that throws logs `phase failed: <name> after <ms> ms: <error>`. A stalled
+  phase never logs its end, so the **last `phase start:` line** in the run log is the stuck phase. Per-equipment work shows
+  `phase start: equip [<id>]` (always logged) and, for the first three runs of each inner phase, its own start and end
+  lines; later runs log only `phase slow:` for a phase of 2 s or more. Parquet sub-steps are `parquet.lock_wait`,
+  `parquet.layout`, `parquet.prune`, `parquet.write.*`, `parquet.view.*`, `parquet.count`. `parquet.lock_wait` with no end
+  means an earlier run in the same process still holds the write lock. When the engine opens the store it also logs
+  `parquet store: ...` naming any lock, wal, tmp or partial file left by an earlier run (store-relative, nothing is deleted).
+  A run logs one summary line, `phase timings: name=ms, ...; slowest: name=ms` (run order), just above its final `open-fdd duckdb: ...` line, or last when it failed.
