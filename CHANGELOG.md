@@ -6,6 +6,8 @@ Entries before 5.1.0 are in the core repository's changelog (the plugin lived th
 
 ## Unreleased
 
+- **Parquet dedup keeps every role of a shared point (#9).** One NF point bound to two roles (for example fan status as `supply_fan_operating_status` and `operating_status`) wrote two rows per timestamp with the same point id; the window dedup partitioned by (kind, point_id, ts_ms) and, on a multi-threaded engine, kept one role at random, so the other role's samples vanished and fault lanes changed from run to run. The partition now includes the role.
+
 - **DuckDB fdd hook no longer times out (#6).** The Parquet window is read once per equipment load into TEMP tables (only that equipment's points plus site weather); rules and timelines read the tables instead of re-reading every Parquet file per query. On a local NF 3.10 box with 38 equipment and 4,222 Parquet files, a run went from aborted at 300 s (about 60 s per equipment) to complete in 103 s (median 2.2 s per equipment), 700 rule runs, 0 errors.
 
 - The `fdd` hook logs each phase as `phase start: <name>` / `phase end: <name> <ms> ms` plus one `phase timings: ...; slowest: ...` line, and the Parquet store check (leftover lock/wal/tmp files), so the last `phase start:` line names a stalled phase (nf-open-fdd#2). Diagnostics only; no behaviour change.

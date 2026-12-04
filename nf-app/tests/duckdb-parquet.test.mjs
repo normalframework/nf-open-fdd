@@ -110,3 +110,27 @@ test("retention deletes a date partition older than the window", opts, async () 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("one NF point bound to two roles keeps both roles at every timestamp (no arbitrary pick between the role rows)", opts, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
+  try {
+    const uuid = "22222222-2222-2222-2222-222222222222";
+    const rows = [];
+    for (let i = 0; i < 300; i++) rows.push({ equipment_id: "AHU-1", ts: FROM + i * 10e3, fan_status: 1, operating_status: 1 });
+    const eng = await createEngine({ kind: "duckdb", pack, config: { parquetDir: dir, retentionDays: 0 } });
+    await eng.load({
+      historyColumns: [{ name: "fan_status", type: "double" }, { name: "operating_status", type: "double" }],
+      history: rows, weather: [], sensorHistory: [], sweepSeries: [],
+      pointIds: { fan_status: uuid, operating_status: uuid },
+      siteId: "site-1", equipId: "AHU-1", window: { from: FROM, to: TO },
+    });
+    const wide = await eng.windowHistory("AHU-1");
+    assert.equal(wide.length, 300);
+    assert.equal(wide.filter((r) => r.fan_status === 1).length, 300, "fan_status present at every timestamp");
+    assert.equal(wide.filter((r) => r.operating_status === 1).length, 300, "operating_status present at every timestamp");
+    await eng.close();
+  } finally {
+    await releaseDuckDb();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
