@@ -6,7 +6,7 @@ has_children: true
 
 # DuckDB vs Timescale
 
-Open-FDD is one NF app, [`nf-app/`](https://github.com/bbartling/open-fdd/tree/master/nf-app), app id `open-fdd`, with two storage backends. Both read the same Haystack model in NF ([data model](modeling.html)) and have the same tabs; a few panels need Timescale (last table row). Pick the backend from the deployment.
+Open-FDD is one NF app, [`nf-app/`](https://github.com/bbartling/open-fdd/tree/master/nf-app), app id `open-fdd`, with two storage backends. Both read the same Haystack model in NF ([data model](modeling.html)) and have the same tabs; a few panels need Timescale (last table row). Pick the backend from the deployment. DuckDB is recommended for a single building; Timescale is recommended for multi-site, campus or portfolio deployments. Both show the same site drop-down in the header when the NF model has two or more sites.
 
 | | **DuckDB** | **Timescale** |
 |---|---|---|
