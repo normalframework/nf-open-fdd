@@ -69,6 +69,24 @@ function saveOverviewEquipForSite(site, equipId) {
   } catch { /* private mode */ }
 }
 
+// ---- site picker: shown with 2+ sites (same on the DuckDB and Timescale backends), remembered per browser ----
+const SITE_KEY = "openfdd.site";
+/** @param {any} m */
+const siteIds = (m) => (m?.sites || []).map(idOf);
+/** The picker is only worth showing when there is something to switch to. @param {any} m */
+const siteSwitcherVisible = (m) => siteIds(m).length > 1;
+/** @param {string} site */
+function saveSite(site) {
+  try { if (typeof localStorage !== "undefined" && site) localStorage.setItem(SITE_KEY, site); } catch { /* private mode */ }
+}
+/** The saved site when the model still has it, else the first site. @param {any} m */
+function pickInitialSite(m) {
+  const ids = siteIds(m);
+  let saved = "";
+  try { saved = typeof localStorage === "undefined" ? "" : (localStorage.getItem(SITE_KEY) || ""); } catch { /* private mode */ }
+  return ids.includes(saved) ? saved : (ids[0] || "");
+}
+
 const siteEquips = () => model.equips.filter((e) => (e.attrs || {}).siteRef === scope.site);
 const siteEquipIds = () => siteEquips().map(idOf);
 const taggedOnSite = () => model.points.filter((p) => p.siteRef === scope.site && has(p, "point"));
@@ -153,6 +171,7 @@ function ensureScopeBars() {
 function fillPickers(opts = {}) {
   $("sitePick").innerHTML = model.sites.map((s) => `<option value="${esc(idOf(s))}">${esc(s.name)}</option>`).join("");
   $("sitePick").value = scope.site;
+  $("siteScope").hidden = !siteSwitcherVisible(model);
   ensureScopeBars();
   overviewSelection = resolveOverviewSelection(model, scope.site, opts);
   const choices = equipChoices(model, scope.site);
@@ -884,6 +903,7 @@ function wireControls() {
   $("tabs").onclick = (ev) => { const b = /** @type {HTMLElement} */ (/** @type {HTMLElement} */ (ev.target).closest("button")); if (b) showTab(b.dataset.tab); };
   $("sitePick").onchange = () => {
     scope.site = $("sitePick").value;
+    saveSite(scope.site);
     scope.equip = "";   // fillPickers picks the Overview device, else the first one alphabetically
     overviewSelection = { site: "", equipId: "", mode: "auto", reason: "" };
     fillPickers();
@@ -972,7 +992,7 @@ async function main() {
   await whenAuthReady();
   await loadSiteTimeZoneSources();
   model = await loadModel();
-  scope.site = idOf(model.sites[0]);
+  scope.site = pickInitialSite(model);
   fillPickers();
   activeTab = (location.hash || "#overview").slice(1).split(/[?&]/)[0];
   if (TAB_ALIASES[activeTab]) {          // an old #rcx / #points link: open Overview and rewrite the hash
