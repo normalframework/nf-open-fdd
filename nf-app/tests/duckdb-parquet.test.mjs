@@ -168,3 +168,39 @@ test("two sites sharing one equipment id keep separate windows (#12)", opts, asy
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("two sites on one box keep their own weather; site-less weather is only a fallback (#2)", opts, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
+  try {
+    const eng = await createEngine({ kind: "duckdb", pack, config: { parquetDir: dir, retentionDays: 0 } });
+    const load = (siteId, uuid, temp) => eng.load({
+      historyColumns: [{ name: "fan_status", type: "double" }],
+      history: [{ equipment_id: "AHU-1", ts: FROM, fan_status: 1 }],
+      weather: temp == null ? [] : [{ ts: FROM, weather_service_air_temperature: temp }],
+      sensorHistory: [],
+      sweepSeries: [],
+      pointIds: { fan_status: uuid },
+      siteId,
+      equipId: "AHU-1",
+      window: { from: FROM, to: TO },
+    });
+    const temps = async () => (await eng.windowWeather()).map((r) => Number(r.weather_service_air_temperature));
+    await load("site-a", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 10);
+    await load("site-b", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", 30);
+    await load("site-a", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", null);
+    assert.deepEqual(await temps(), [10], "site A sees only its own weather");
+    await load("site-b", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", null);
+    assert.deepEqual(await temps(), [30], "site B sees only its own weather");
+    await load("site-c", "cccccccc-cccc-cccc-cccc-cccccccccccc", null);
+    assert.deepEqual(await temps(), [], "a site with no weather sees none of another site's");
+    await load("", "dddddddd-dddd-dddd-dddd-dddddddddddd", 50);
+    await load("site-c", "cccccccc-cccc-cccc-cccc-cccccccccccc", null);
+    assert.deepEqual(await temps(), [50], "site-less weather is the fallback for a site with none");
+    await load("site-a", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", null);
+    assert.deepEqual(await temps(), [10], "a site's own weather wins over the fallback");
+    await eng.close();
+  } finally {
+    await releaseDuckDb();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

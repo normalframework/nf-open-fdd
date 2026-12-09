@@ -567,6 +567,10 @@ async function createDuckDb(pack, opts = {}) {
         if (!loaded) return [];
         return parquet.windowHistory(conn, equipmentId, duckRows);
       },
+      async windowWeather() {
+        if (!loaded) return [];
+        return parquet.windowWeather(conn, duckRows);
+      },
       explain(sql) { return parquet.explain(conn, sql); },
     } : {}),
     /** Disconnects (drops this run's TEMP views); the warm instance stays for the next run. */

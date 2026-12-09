@@ -272,9 +272,11 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds 
   const d1 = utcDate(toMs > fromMs ? toMs - 1 : fromMs);
   const glob = path.join(root, "samples", "**", "*.parquet");
   // only this load's equipment (plus weather): the table then holds one equipment's window, not the whole site's.
-  // Weather rows (equipment '') are still not keyed by site: a single weather feed is shared today.
+  // Weather rows (equipment '') key on site: with a site id, its own rows plus site-less ones (site_id '', the fallback
+  // viewWeather uses only when the site has none); with no site id, every weather row, as before.
+  const weatherKey = siteId ? `kind = 'weather' AND site_id IN (${sqlStr(siteId)}, '')` : "kind = 'weather'";
   const equipFilter = equipmentIds && equipmentIds.length
-    ? ` AND (kind = 'weather' OR ${equipKey(siteId, equipmentIds)})`
+    ? ` AND (${weatherKey} OR ${equipKey(siteId, equipmentIds)})`
     : "";
   await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_window AS
     SELECT point_id, date, ts_ms, value, value_text, site_id, equipment_id, role, kind, unit, batch_id
@@ -301,7 +303,7 @@ async function viewHistory(conn, columns, equipmentIds, quoteId, siteId = "") {
     GROUP BY equipment_id, ts_ms`);
 }
 
-async function viewWeather(conn, columns, quoteId) {
+async function viewWeather(conn, columns, quoteId, siteId = "") {
   const roles = columns.filter((c) => c.name !== "timestamp_utc").map((c) => c.name);
   const names = roles.length ? roles : [
     "outdoor_air_intake_temperature",
@@ -309,9 +311,14 @@ async function viewWeather(conn, columns, quoteId) {
     "weather_service_air_dew_point_temperature",
   ];
   const aggs = names.map((name) => `max(CASE WHEN role = ${sqlStr(name)} THEN value END) AS ${quoteId(name)}`);
+  // a site's own weather first; site-less rows (written when no site id was known) only when the site has none
+  const where = siteId
+    ? `kind = 'weather' AND (site_id = ${sqlStr(siteId)} OR (site_id = '' AND NOT EXISTS (
+         SELECT 1 FROM openfdd_window WHERE kind = 'weather' AND site_id = ${sqlStr(siteId)})))`
+    : "kind = 'weather'";
   await conn.run(`CREATE OR REPLACE TEMP TABLE weather AS
     SELECT CAST(to_timestamp(ts_ms / 1000.0) AS TIMESTAMPTZ) AS timestamp_utc, ${aggs.join(", ")}
-    FROM openfdd_window WHERE kind = 'weather'
+    FROM openfdd_window WHERE ${where}
     GROUP BY ts_ms`);
 }
 
@@ -382,8 +389,8 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph, equipmentIds, siteId));
   const cols = helpers.tableColumns(pack, input);
   await ph.run("parquet.view.history", () => viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId, siteId));
-  await ph.run("parquet.view.weather", () => viewWeather(conn, cols.weather || [], helpers.quoteId));
-  await ph.run("parquet.view.sensor", () => viewSensor(conn, equipmentIds));
+  await ph.run("parquet.view.weather", () => viewWeather(conn, cols.weather || [], helpers.quoteId, siteId));
+  await ph.run("parquet.view.sensor", () => viewSensor(conn, equipmentIds, siteId));
   await ph.run("parquet.scratch", async () => {
     for (const [table, spec] of Object.entries(cols)) {
       if (PARQUET_TABLES.has(table)) continue;
@@ -420,9 +427,14 @@ async function windowHistory(conn, equipmentId, duckRows) {
   return rows.map((row) => ({ ...row, ts: epochMs(row.timestamp_utc) }));
 }
 
+async function windowWeather(conn, duckRows) {
+  const rows = duckRows(await conn.runAndReadAll("SELECT * FROM weather ORDER BY timestamp_utc"));
+  return rows.map((row) => ({ ...row, ts: epochMs(row.timestamp_utc) }));
+}
+
 async function explain(conn, sql) {
   const reader = await conn.runAndReadAll("EXPLAIN " + (sql || "SELECT count(*) FROM history"));
   return reader.getRowObjectsJS().map((row) => Object.values(row).join(" ")).join("\n");
 }
 
-module.exports = { samplesFromInput, loadWindow, coverage, windowHistory, explain, FORMAT, pointIdFor, parquetFiles };
+module.exports = { samplesFromInput, loadWindow, coverage, windowHistory, windowWeather, explain, FORMAT, pointIdFor, parquetFiles };
