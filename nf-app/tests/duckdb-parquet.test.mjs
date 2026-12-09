@@ -134,3 +134,37 @@ test("one NF point bound to two roles keeps both roles at every timestamp (no ar
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("two sites sharing one equipment id keep separate windows (#12)", opts, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
+  try {
+    const eng = await createEngine({ kind: "duckdb", pack, config: { parquetDir: dir, retentionDays: 0 } });
+    const load = (siteId, uuid, ts, fan) => eng.load({
+      historyColumns: [{ name: "fan_status", type: "double" }],
+      history: ts.map((t) => ({ equipment_id: "AHU-1", ts: t, fan_status: fan })),
+      weather: [],
+      sensorHistory: [],
+      sweepSeries: [],
+      pointIds: { fan_status: uuid },
+      siteId,
+      equipId: "AHU-1",
+      window: { from: FROM, to: TO },
+    });
+    const minutes = (n) => Array.from({ length: n }, (_, i) => FROM + i * 60e3);
+    await load("site-a", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", minutes(3), 1);
+    const nB = await load("site-b", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", minutes(5), 0);
+    assert.equal(nB, 5, "site B's window holds only site B's rows");
+    const wideB = await eng.windowHistory("AHU-1");
+    assert.equal(wideB.length, 5);
+    assert.ok(wideB.every((r) => r.fan_status === 0));
+    const nA = await load("site-a", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", [], 1);
+    assert.equal(nA, 3, "site A's window holds only site A's rows");
+    const wideA = await eng.windowHistory("AHU-1");
+    assert.equal(wideA.length, 3);
+    assert.ok(wideA.every((r) => r.fan_status === 1));
+    await eng.close();
+  } finally {
+    await releaseDuckDb();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -249,7 +249,14 @@ async function dropOldInputViews(conn) {
   for (const [name] of r.getRows()) await conn.run(`DROP VIEW IF EXISTS ${String(name)}`);
 }
 
-async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds = null) {
+/** SQL predicate on (site_id, equipment_id). Two sites on one box may share an equipment id (both have AHU-1). A load
+ *  with no site id keeps the old equipment-only key: samples written without a site carry site_id '' and stay readable. */
+function equipKey(siteId, equipmentIds) {
+  const eq = `equipment_id IN (${equipmentIds.map(sqlStr).join(", ")})`;
+  return siteId ? `(site_id = ${sqlStr(siteId)} AND ${eq})` : eq;
+}
+
+async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds = null, siteId = "") {
   await dropOldInputViews(conn);
   const files = ph.run("parquet.list_files", () => parquetFiles(root));
   if (!files.length) {
@@ -264,28 +271,29 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds 
   const d0 = utcDate(fromMs);
   const d1 = utcDate(toMs > fromMs ? toMs - 1 : fromMs);
   const glob = path.join(root, "samples", "**", "*.parquet");
-  // only this load's equipment (plus site weather): the table then holds one equipment's window, not the whole site's
+  // only this load's equipment (plus weather): the table then holds one equipment's window, not the whole site's.
+  // Weather rows (equipment '') are still not keyed by site: a single weather feed is shared today.
   const equipFilter = equipmentIds && equipmentIds.length
-    ? ` AND (kind = 'weather' OR equipment_id IN (${equipmentIds.map(sqlStr).join(", ")}))`
+    ? ` AND (kind = 'weather' OR ${equipKey(siteId, equipmentIds)})`
     : "";
   await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_window AS
     SELECT point_id, date, ts_ms, value, value_text, site_id, equipment_id, role, kind, unit, batch_id
     FROM (
-      SELECT *, row_number() OVER (PARTITION BY kind, point_id, role, ts_ms ORDER BY batch_id DESC) AS rn
+      SELECT *, row_number() OVER (PARTITION BY kind, site_id, point_id, role, ts_ms ORDER BY batch_id DESC) AS rn
       FROM read_parquet(${sqlStr(glob)}, hive_partitioning = true, union_by_name = true)
       WHERE CAST(date AS VARCHAR) >= ${sqlStr(d0)} AND CAST(date AS VARCHAR) <= ${sqlStr(d1)}
     ) q
     WHERE rn = 1 AND ts_ms >= ${Math.trunc(fromMs)} AND ts_ms < ${Math.trunc(toMs)}${equipFilter}`);
 }
 
-async function viewHistory(conn, columns, equipmentIds, quoteId) {
+async function viewHistory(conn, columns, equipmentIds, quoteId, siteId = "") {
   const roles = columns.filter((c) => c.name !== "equipment_id" && c.name !== "timestamp_utc");
   const aggs = roles.map((col) => {
     const src = col.type === "text" ? "value_text" : "value";
     return `max(CASE WHEN role = ${sqlStr(col.name)} THEN ${src} END) AS ${quoteId(col.name)}`;
   });
   const where = equipmentIds.length
-    ? `kind = 'history' AND equipment_id IN (${equipmentIds.map(sqlStr).join(", ")})`
+    ? `kind = 'history' AND ${equipKey(siteId, equipmentIds)}`
     : "kind = 'history' AND false";
   await conn.run(`CREATE OR REPLACE TEMP TABLE history AS
     SELECT equipment_id, CAST(to_timestamp(ts_ms / 1000.0) AS TIMESTAMPTZ) AS timestamp_utc${aggs.length ? ",\n" + aggs.join(",\n") : ""}
@@ -307,9 +315,9 @@ async function viewWeather(conn, columns, quoteId) {
     GROUP BY ts_ms`);
 }
 
-async function viewSensor(conn, equipmentIds) {
+async function viewSensor(conn, equipmentIds, siteId = "") {
   const where = equipmentIds.length
-    ? `kind = 'sensor' AND equipment_id IN (${equipmentIds.map(sqlStr).join(", ")})`
+    ? `kind = 'sensor' AND ${equipKey(siteId, equipmentIds)}`
     : "kind = 'sensor' AND false";
   await conn.run(`CREATE OR REPLACE TEMP TABLE sensor_history AS
     SELECT equipment_id, point_id AS series_id, role AS sensor_role, unit,
@@ -370,9 +378,10 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
     if (id && !seenEquip.has(id)) { seenEquip.add(id); equipmentIds.push(String(id)); }
   }
   if (!equipmentIds.length && input.equipId) equipmentIds.push(String(input.equipId));
-  await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph, equipmentIds));
+  const siteId = input.siteId ? String(input.siteId) : "";   // "" (no site known): equipment-only key, as before
+  await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph, equipmentIds, siteId));
   const cols = helpers.tableColumns(pack, input);
-  await ph.run("parquet.view.history", () => viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId));
+  await ph.run("parquet.view.history", () => viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId, siteId));
   await ph.run("parquet.view.weather", () => viewWeather(conn, cols.weather || [], helpers.quoteId));
   await ph.run("parquet.view.sensor", () => viewSensor(conn, equipmentIds));
   await ph.run("parquet.scratch", async () => {
