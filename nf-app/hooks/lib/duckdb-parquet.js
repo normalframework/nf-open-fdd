@@ -100,12 +100,17 @@ function parquetFiles(root) {
   return out;
 }
 
-function enforceRetention(root, days) {
-  if (!(days > 0)) return 0;
-  const cutoff = new Date();
+/** First UTC date (YYYY-MM-DD) kept by a `days` retention at `nowMs` (epoch ms; the wall clock by default). */
+function retentionCutoffDay(days, nowMs = Date.now()) {
+  const cutoff = new Date(Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now());
   cutoff.setUTCHours(0, 0, 0, 0);
   cutoff.setUTCDate(cutoff.getUTCDate() - days);
-  const cutoffDay = cutoff.toISOString().slice(0, 10);
+  return cutoff.toISOString().slice(0, 10);
+}
+
+function enforceRetention(root, days, nowMs = Date.now()) {
+  if (!(days > 0)) return 0;
+  const cutoffDay = retentionCutoffDay(days, nowMs);
   const samples = path.join(root, "samples");
   if (!fs.existsSync(samples)) return 0;
   let removed = 0;
@@ -382,7 +387,7 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   await ph.run("parquet.sync", () => locked(async () => {
     wait.end();
     ph.run("parquet.layout", () => ensureLayout(root));
-    ph.run("parquet.prune", () => enforceRetention(root, days), { detail: `${days} days` });
+    ph.run("parquet.prune", () => enforceRetention(root, days, cfg.nowMs), { detail: `${days} days` });
     await flushSamples(conn, root, samples, ph);
   }));
   const fromMs = Number(input.window && input.window.from);
@@ -447,4 +452,4 @@ async function explain(conn, sql) {
   return reader.getRowObjectsJS().map((row) => Object.values(row).join(" ")).join("\n");
 }
 
-module.exports = { samplesFromInput, loadWindow, coverage, windowHistory, windowWeather, explain, FORMAT, pointIdFor, parquetFiles };
+module.exports = { samplesFromInput, loadWindow, coverage, windowHistory, windowWeather, explain, FORMAT, pointIdFor, parquetFiles, enforceRetention, retentionCutoffDay };
