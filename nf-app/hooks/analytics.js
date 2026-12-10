@@ -486,6 +486,8 @@ async function handle({ sdk, args = {}, config = {}, now = () => Date.now(), con
   let result;
   try {
     if (!Object.prototype.hasOwnProperty.call(TOOLS, tool) && tool !== 'sql_grid') throw new ToolError(`args.tool must be one of ${[...Object.keys(TOOLS), 'sql_grid'].join(', ')}`);
+    // the opt-in duckdbThreads applies to the analytics connections too (no default cap)
+    require('./lib/sql-analytics.js').setThreads(config && config.duckdbThreads);
     if (tool === 'sql_grid') {
       // #1649: the dashboard's analytics, run as SQL on the grid the browser sends (no NF reads, no model)
       result = { ok: true, tool, ...(await sqlGrid(args)) };

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { availableParallelism } from "node:os";
 import { coreSkip, CORE } from "./core.mjs";
 
 const require = createRequire(import.meta.url);
@@ -75,7 +76,8 @@ print(json.dumps(out))
   return JSON.parse(execFileSync(py, ["-c", code], { input: JSON.stringify({ points, samples, cases }), encoding: "utf8", maxBuffer: 64 << 20 }));
 }
 
-const close = (a, b) => (a == null && b == null) || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 1e-9) || a === b;
+const close = (a, b) => (a == null && b == null) || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1)) ||   // relative 1e-9: with no thread pin AVG may differ in the last bits
+   a === b;
 
 function sameRows(got, want, label) {
   assert.equal(got.length, want.length, `${label}: row count`);
@@ -100,5 +102,37 @@ test("DuckDB core: every analytic answers exactly as the Python runner on the sa
     assert.ok(want.runtime.length >= 2 && want.mech.length >= 1 && want.econ.length === 1 && want.basweb.length === 1);
   } finally {
     db.close();
+  }
+});
+
+// nf-open-fdd #22 / AGENTS.md rule 6: no default engine caps. The analytics connection runs on DuckDB's own thread count;
+// only the opt-in duckdbThreads (or OPENFDD_DUCKDB_THREADS, as for the engines) pins it.
+test("analytics connection: threads are not pinned by default; duckdbThreads is the opt-in cap", async () => {
+  const threadsOf = async (opts) => {
+    const db = await SA.openCore("duckdb", [], [], opts);
+    try { return Number((await db.query("SELECT current_setting('threads') AS n"))[0].n); } finally { db.close(); }
+  };
+  const saved = process.env.OPENFDD_DUCKDB_THREADS;
+  delete process.env.OPENFDD_DUCKDB_THREADS;
+  try {
+    const bare = await threadsOf({});
+    if (availableParallelism() > 1) assert.notEqual(bare, 1, "no default pin to one thread");
+    assert.equal(bare, await (async () => {   // DuckDB's own default on a plain instance
+      const api = await import("@duckdb/node-api");
+      const inst = await api.DuckDBInstance.create(":memory:");
+      const c = await inst.connect();
+      try { return Number((await c.runAndReadAll("SELECT current_setting('threads') AS n")).getRowObjectsJS()[0].n); } finally { c.closeSync(); inst.closeSync(); }
+    })(), "equals DuckDB's default");
+    assert.equal(await threadsOf({ threads: 1 }), 1, "the opt-in option pins it");
+    SA.setThreads(2);
+    assert.equal(await threadsOf({}), 2, "the hook's duckdbThreads reaches every analytics connection");
+    SA.setThreads(undefined);
+    assert.equal(await threadsOf({}), bare, "and unsetting it restores the default");
+    process.env.OPENFDD_DUCKDB_THREADS = "1";
+    assert.equal(await threadsOf({}), 1, "env override, as for the engines");
+    await assert.rejects(() => SA.openCore("duckdb", [], [], { threads: 0 }), /threads/);
+  } finally {
+    SA.setThreads(undefined);
+    if (saved === undefined) delete process.env.OPENFDD_DUCKDB_THREADS; else process.env.OPENFDD_DUCKDB_THREADS = saved;
   }
 });

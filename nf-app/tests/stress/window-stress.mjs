@@ -152,11 +152,9 @@ async function analyticsLabels(eng, equipmentIds, mode, out) {
       }
     }
   }
-  const db = await SA.openCore("duckdb", points, samples, { siteId: "local" });
+  const db = await SA.openCore("duckdb", points, samples, { siteId: "local", ...(mode === "threads=1" ? { threads: 1 } : {}) });   // threads=1 is the opt-in duckdbThreads; default is uncapped
   const dialect = "postgres";
   try {
-    // openCore pins threads = 1 for the product; the harness sets the mode under test on its own connection
-    if (mode === "default") await db.query("RESET threads");
     const [t] = await db.query("SELECT CAST(current_setting('threads') AS INTEGER) AS n");
     out["meta:analytics_threads"] = String(t.n);
     const run = async (label, sql) => { try { out[`analytics:${label}`] = digest(await db.query(sql)); } catch (e) { out[`analytics:${label}`] = `ERROR ${String(e.message).slice(0, 80)}`; } };

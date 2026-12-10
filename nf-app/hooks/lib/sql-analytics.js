@@ -327,7 +327,7 @@ function renderBasWebTemplate(name, engine, pairs, { siteId = "local", bandC = B
  * An in-process database with fdd.point + fdd.input_sample (a view over fdd.sample_store). samples: [[pointKey, tsMs,
  * value]] (SI, UTC ms). Returns { engine, query(sql) -> rows, close() }. SQLite stores integer ms; PGlite timestamptz.
  */
-async function openDuckCore(points, samples, siteId) {
+async function openDuckCore(points, samples, siteId, threads = null) {
   let api;
   try { api = await import("@duckdb/node-api"); }
   catch (e) {
@@ -341,7 +341,8 @@ async function openDuckCore(points, samples, siteId) {
   const conn = await instance.connect();
   const num = (v) => (typeof v === "bigint" ? Number(v) : typeof v === "object" && v && typeof v.toDouble === "function" ? v.toDouble() : v);
   await conn.run("SET TimeZone = 'UTC'");
-  await conn.run("SET threads = 1");   // one thread: AVG stays the same number on every run
+  // No default cap: DuckDB's own thread count (all cores), like the engines. Only the opt-in duckdbThreads pins it.
+  if (threads !== null) await conn.run(`SET threads = ${threads}`);
   await conn.run("CREATE SCHEMA fdd");
   await conn.run("CREATE TABLE fdd.point (site_id VARCHAR NOT NULL, point_key VARCHAR NOT NULL, equipment_id VARCHAR, role VARCHAR, PRIMARY KEY (site_id, point_key))");
   await conn.run("CREATE TABLE fdd.sample_store (site_id VARCHAR NOT NULL, point_key VARCHAR NOT NULL, ts TIMESTAMPTZ NOT NULL, value DOUBLE)");
@@ -365,11 +366,27 @@ async function openDuckCore(points, samples, siteId) {
   };
 }
 
-async function openCore(engine, points, samples, { siteId = "local" } = {}) {
+/**
+ * The opt-in thread count (app option duckdbThreads, or env OPENFDD_DUCKDB_THREADS like the engines): an integer 1..64,
+ * null when unset. Never a default cap (AGENTS.md rule 6).
+ */
+function threadsOption(v) {
+  const raw = [v, process.env.OPENFDD_DUCKDB_THREADS].find((x) => x !== undefined && x !== null && String(x).trim() !== "");
+  if (raw === undefined) return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 64) throw new Error(`duckdb threads ${JSON.stringify(raw)}: use an integer 1..64`);
+  return n;
+}
+let configuredThreads = null;
+/** The analytics hook calls this with its duckdbThreads option so every analytics connection of the process honours it. */
+function setThreads(v) { configuredThreads = threadsOption(v); }
+
+/** @param {string} engine @param {any[]} points @param {any[]} samples @param {{siteId?: string, threads?: number | string | null}} [o] */
+async function openCore(engine, points, samples, { siteId = "local", threads } = {}) {
   if (engine !== "duckdb") {
     throw new Error(`analytics SQL runs on DuckDB (got ${JSON.stringify(engine)}). There is no SQLite and no PGlite.`);
   }
-  return openDuckCore(points, samples, siteId);
+  return openDuckCore(points, samples, siteId, threads === undefined ? threadsOption(configuredThreads) : threadsOption(threads));
 }
 
 // ---------------------------------------------------------------- grid adapters (the RCx data entry points)
@@ -650,5 +667,5 @@ async function basFromGrid(engine, g, { bandC = BAS_WEB_BAND_C, maxAgeMs = null 
 module.exports = {
   runtimeFromGrid, motorFromGrid, zoneBandFromGrid, renderZoneBand, boxPlotFromGrid, renderBoxPlot, BOX_MIN_SAMPLES, ZONE_BAND_MIN_ZONES, renderRuntimeSkipped, motorRoles, mechFromGrid, econFromGrid, basFromGrid, webMaxAgeMs, renderBasWebPoints,
   TS_MS, MECH_OAT_BIN_EDGES_C, MECH_OAT_BIN_LABELS, ELAPSED_MAX_GAP_SECONDS, ECON_DIAG_DT_MIN_C, BAS_WEB_BAND_C,
-  pyRepr, inline, render, renderRuntime, renderZoneFraction, minValidZones, ZONE_MIN_VALID_SHARE, renderMechBins, renderEconomizer, renderEconomizerPoints, renderBasWeb, openCore,
+  pyRepr, inline, render, renderRuntime, renderZoneFraction, minValidZones, ZONE_MIN_VALID_SHARE, renderMechBins, renderEconomizer, renderEconomizerPoints, renderBasWeb, openCore, setThreads,
 };
