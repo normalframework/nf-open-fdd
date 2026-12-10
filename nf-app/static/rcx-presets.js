@@ -940,8 +940,8 @@
         const fan = w.fan ? bucketMap(data.get(w.fan.uuid) || [], step) : null;
         if (fan) filtered++;
         for (const [t, v] of data.get(w.y.uuid) || []) {
-          // fan proof when present: status/cmd above 50 % (0/1 or 0-100 both work)
-          if (fan && !((rcxStats.frac(fan.get(Math.floor(t / step) * step)) ?? 0) > 0.5)) continue;
+          // fan proof when present: status/cmd above the rules' FAN_ON_MIN (0/1 or 0-100 both work)
+          if (fan && !rcxFanOn(fan.get(Math.floor(t / step) * step))) continue;
           rows.push({ equipment_id: labelOf(w.eq), value: ctx.disp(v, ctx.siUnit(w.y)).value });   // Pa -> display
         }
       }
@@ -1026,7 +1026,7 @@
   });
 
   globalThis.rcxPresetMath = {
-    DEGREE_DAY_BASE_C, COMFORT_LO_C, COMFORT_HI_C, COMFORT_SP_HALF_C, defaultBand, siteBand, spHalfWidth, comfortStats, rankComfort, resetFit, pairSeries, bucketMap,
+    DEGREE_DAY_BASE_C, COMFORT_LO_C, COMFORT_HI_C, COMFORT_SP_HALF_C, defaultBand, siteBand, spHalfWidth, comfortStats, rankComfort, resetFit, pairSeries, bucketMap, fanOn: rcxFanOn,
     vavHealthStats, vavVerdict, stuckStats, stuckVerdict, rogueVavRows, vavVerdictLabel, pickRogueZones, ahuFilter, vavBoxNote,
     ROGUE: { OPEN_PCT: ROGUE_OPEN_PCT, CLOSED_PCT: ROGUE_CLOSED_PCT, SHARE: ROGUE_SHARE, MIN_SAMPLES: ROGUE_MIN_SAMPLES },
     ZONE_BAND: { P_LO: ZONE_P_LO, P_HI: ZONE_P_HI, MIN_ZONES: ZONE_BAND_MIN_ZONES, ROGUE_TOP: ZONE_ROGUE_TOP, ROGUE_MIN_SHARE: ZONE_ROGUE_MIN_SHARE, ROGUE_MIN_EXCESS_C: ZONE_ROGUE_MIN_EXCESS_C },

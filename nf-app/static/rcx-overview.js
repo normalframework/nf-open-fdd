@@ -7,14 +7,14 @@
 // charts and maps SI to the display system (ctx.disp / ctx.dispDelta) only for charts and notes.
 // Hours integrate on the FINE grid (ctx.alignedFine, 300 s window), never on the ~360-point display grid: a coarse
 // AVERAGE bucket smears a short pulse or hides a short cooling event. Nothing site-specific: equips, roles and units
-// all come from NF + fdd-catalog.json. Display constants kept for captions: ON (0.05) and ECON_DT_MIN_C (50/9 delta
+// all come from NF + fdd-catalog.json. Display constants kept for captions: ON (the pack's FAN_ON_MIN) and ECON_DT_MIN_C (50/9 delta
 // degC), the same values the SQL uses.
 // Needs rcx.js (rcxView, rcxStats, rcxFaultData, rcxWithFaultLane), model.js (has),
 // charts.js (pickWindow), theme.js (ofddRender).
 (function () {
   "use strict";
 
-  const ON = 0.05;                      // on-threshold on a 0-1 command/status fraction
+  const ON = rcxFanOnMin();             // on-threshold on a 0-1 command/status fraction: the rules' FAN_ON_MIN (captions only)
   const ECON_DT_MIN_C = 50 / 9;         // |OAT-RAT| (delta degC) for an identifiable economizer sample
   const OAT_EDGES_C = [10, 15.555555555555556, 21.11111111111111, 26.666666666666668, 32.22222222222222];
   const WEEK_MS = 7 * 86400e3;

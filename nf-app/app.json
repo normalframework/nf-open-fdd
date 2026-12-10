@@ -82,6 +82,7 @@
     "/static/plot-spec.js": "static/plot-spec.js",
     "/static/rcx-presets.js": "static/rcx-presets.js",
     "/static/rcx.js": "static/rcx.js",
+    "/static/runtime-defaults.js": "static/runtime-defaults.js",
     "/static/role-limits.js": "static/role-limits.js",
     "/static/roles/openfdd-roles.json": "static/roles/openfdd-roles.json",
     "/static/roles/role-binding.json": "static/roles/role-binding.json",
