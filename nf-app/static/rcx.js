@@ -342,12 +342,25 @@ function rcxAirFeeds(model, site, catalog) {
   return rcxAirFeedMap(equips, (e) => equipKinds(e, catalog));
 }
 
-/** [[ms, v], ...] fan status/cmd -> Map(bucket start ms -> on?) (on = fraction above 0.05, like the runtime views). */
+/** The supply-fan-on threshold (0-1 fraction): the pinned pack's runtime default FAN_ON_MIN, the value the rules use
+ *  (runtime-defaults.js, generated from rules/pack-postgres.json). 0 (any signal is on) when that file is not loaded. */
+function rcxFanOnMin() {
+  const v = globalThis.ofddRuntimeDefaults && globalThis.ofddRuntimeDefaults.FAN_ON_MIN;
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+/** Fan status/command sample (0-1 or 0-100) -> on? with the rules' FAN_ON_MIN. */
+function rcxFanOn(v) {
+  const f = rcxStats.frac(v);
+  return f != null && f > rcxFanOnMin();
+}
+
+/** [[ms, v], ...] fan status/cmd -> Map(bucket start ms -> on?) (on = fraction above FAN_ON_MIN, like the rules). */
 function rcxAhuOnBuckets(samples, stepMs) {
   const m = new Map();
   for (const [t, v] of samples) {
     if (v == null || !Number.isFinite(v)) continue;
-    m.set(Math.floor(t / stepMs) * stepMs, rcxStats.frac(v) > 0.05);
+    m.set(Math.floor(t / stepMs) * stepMs, rcxFanOn(v));
   }
   return m;
 }

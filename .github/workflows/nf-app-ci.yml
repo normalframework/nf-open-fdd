@@ -101,6 +101,7 @@ jobs:
           print(f"version OK: {v}")
           EOF2
           python3 scripts/nf/sync_shared.py --check
+          node scripts/nf/build_runtime_defaults.mjs --check
           python3 scripts/nf/build_app_dist.py --check
 
       - name: RDF export check (slice 6, Oxigraph + rdflib)
