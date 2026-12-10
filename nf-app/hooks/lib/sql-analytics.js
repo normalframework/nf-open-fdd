@@ -638,7 +638,7 @@ async function basFromGrid(engine, g, { bandC = BAS_WEB_BAND_C, maxAgeMs = null 
   const eng = dialectOf(engine);
   const pairs = [["E", "bas", "web", Math.floor(maxAgeMs == null ? webMaxAgeMs(t, bas, web) : maxAgeMs)]];
   const db = await openCore(engine, [{ point_key: "bas", equipment_id: "E", role: "outdoor_air_intake_temperature" },
-    { point_key: "web", equipment_id: null, role: "weather_service_air_temperature" }], samples);
+    { point_key: "web", equipment_id: null, role: "weather_service_air_temperature" }], samples, { config: dbConfig });
   try {
     const rows = (await db.query(renderBasWebPoints(eng, pairs))).map((r) =>
       ({ t: Number(r.t), bas: Number(r.bas), web: Number(r.web), d: Number(r.d) }));

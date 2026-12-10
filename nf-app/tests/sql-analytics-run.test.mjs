@@ -142,6 +142,9 @@ test("analytics connection: memory_limit and threads reach it when set, are Duck
     const eg = { t: [0, 60000], cols: { fan: [1, 1], outdoor_air_intake_temperature: [5, 5], return_air_temperature: [21, 21], mixed_air_temperature: [12, 12] } };
     await assert.rejects(() => SA.econFromGrid("duckdb", eg, { threads: 0 }), /threads/);
     await SA.econFromGrid("duckdb", eg, { threads: 1, memoryLimit: "256MB" });   // a valid cap still runs
+    const bg = { t: [0, 60000], cols: { bas: [5, 6], web: [5, 5] } };   // BAS vs web OAT takes the options too
+    await assert.rejects(() => SA.basFromGrid("duckdb", bg, {}, { threads: 0 }), /threads/);
+    await SA.basFromGrid("duckdb", bg, {}, { threads: 1, memoryLimit: "256MB" });
     const analytics = require("../hooks/analytics.js");
     const wireGrid = { t: eg.t, cols: Object.fromEntries(Object.entries(eg.cols).map(([k, v]) => [k, [[v[0], 2]]])) };
     const args = { tool: "sql_grid", kind: "econ", grid: JSON.stringify(wireGrid) };
