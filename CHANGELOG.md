@@ -6,6 +6,8 @@ Entries before 5.1.0 are in the core repository's changelog (the plugin lived th
 
 ## Unreleased
 
+- **Parquet retention uses the run's `now`, not the wall clock (bbartling/open-fdd#1977).** `enforceRetention()` took its cutoff from `new Date()`, so a test with a pinned `now` pruned its own fixture data once the real clock passed the retention window. The `fdd` hook now passes the `now` it already uses (`nowMs` in the engine config); with none given the cutoff is still the wall clock. Retention length and production behavior are unchanged.
+
 - **Interim core pin: release/5.1.0 at `ce7cb65f` (`5.1.0-wip`).** Not the final pin; the v5.1.0 tag replaces it. Re-pinned files: the SQL pack (`rules/pack-postgres.json`), the rule catalog (two copies), `plot-spec-data.js` and `zone_satisfied_fraction.sql`; roles, Timescale `core.sql` and the other analytics are unchanged. Plugin test data taken from core at the same commit: `role-limit-overrides.json` (sweep SQL hashes) and `synthetic_dataset.js` (FC15 data). The rule behavior changes this brings (core 5.1.0 "Behavior changes"; fault hours move on real sites):
   - FC15: a temperature rise across an inactive hot-water coil, in the GL36 states; an unbound heating valve is not assessed.
   - OAT-METEO: each unit is compared with its own web OAT, else the site weather.
