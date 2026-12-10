@@ -56,6 +56,12 @@ python3 scripts/nf/build_sql_pack.py             # after editing sql/fdd rules (
 node scripts/nf/measure_engines.mjs sqlite 1 7   # engine memory/time check
 ```
 
+Window-function stress (opt-in, not in CI): `node nf-app/tests/stress/window-stress.mjs [--procs N] [--equipment 4] [--days 7] [--rounds 2]`
+builds a Parquet store with overlapping batches, then runs N processes (default one per core) at once. Each loads the window as the
+fdd hook does with `threads = 1` and with the default (uncapped), and compares the row count and a hash of every TEMP table, every rule and
+timeline of the pack, and the analytics SQL. It prints a table and exits 1 on any difference (bbartling/open-fdd#1983). A tiny version runs in
+`node --test` when `OPENFDD_STRESS=1`. The harness caps nothing in the product: `threads = 1` is the opt-in `duckdbThreads` option.
+
 Add a chart: register it in one of the view modules with `rcxView({ id, group, title, kinds, roles, scope, render })`
 using role names from `fdd-catalog.json`; show faults only with `rcxWithFaultLane(option, [{ name, data }])`.
 
