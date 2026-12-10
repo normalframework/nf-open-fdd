@@ -231,3 +231,36 @@ test("two sites on one box keep their own weather; site-less weather is only a f
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("two sites sharing equipment id AHU-1 with different values: each site's rule result uses only its own rows (bbartling/open-fdd#1978)", opts, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
+  try {
+    const eng = await createEngine({ kind: "duckdb", pack, config: { parquetDir: dir, retentionDays: 0 } });
+    const minutes = (n) => Array.from({ length: n }, (_, i) => FROM + i * 60e3);
+    const load = (siteId, uuid, n, fan) => eng.load({
+      historyColumns: [{ name: "supply_fan_command", type: "double" }],
+      history: minutes(n).map((t) => ({ equipment_id: "AHU-1", ts: t, supply_fan_command: fan })),
+      weather: [], sensorHistory: [], sweepSeries: [],
+      pointIds: { supply_fan_command: uuid },
+      siteId, equipId: "AHU-1", window: { from: FROM, to: TO },
+    });
+    const hours = async () => {
+      const rows = await eng.query("FAN-RUNTIME-HOURS");
+      assert.equal(rows.length, 1, "one row per (site, equipment): the other site's AHU-1 is not merged in");
+      return rows[0].fan_runtime_hours;
+    };
+    // site A: fan command 1, 10 samples. site B: fan command 0, 20 samples (a max() across sites would give 1 on every row).
+    await load("site-a", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 10, 1);
+    await load("site-b", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", 20, 0);
+    const hB = await hours();
+    await load("site-a", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 0, 1);
+    const hA = await hours();
+    assert.equal(hB, 0, "site B (fan off) is not raised by site A's rows");
+    assert.ok(hA > 0, "site A (fan on) keeps its own runtime");
+    assert.equal((await eng.windowHistory("AHU-1")).length, 10, "site A's history is only its 10 rows");
+    await eng.close();
+  } finally {
+    await releaseDuckDb();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
