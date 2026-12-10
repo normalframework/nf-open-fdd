@@ -1,8 +1,8 @@
 {
   "core": {
     "repo": "bbartling/open-fdd",
-    "version": "5.0.23",
-    "commit": "df956625b88efc4eebd201ad68686f266d55dc5b"
+    "version": "5.1.0-wip",
+    "commit": "ce7cb65f5871f667b17c98593c67670ba27fa45b"
   },
   "files": {
     "examples/sparql_data/ahu_points.rq": "cead0ef625caa391d3afa8f5263a43f3b097ad46e53ffeb89cb121ffc29aa40f",
@@ -17,17 +17,17 @@
     "nf-app/rules/analytics/motor_weekly_runtime.sql": "307042ca42423777461b67c10a7b5ae1b3ed5eb8e56395a2c4966040e2dfc866",
     "nf-app/rules/analytics/motor_weekly_runtime_skipped.sql": "123166ad6a3787787cc865559122e78bb5be8960aa87aed0f8df3c26f13b78f9",
     "nf-app/rules/analytics/zone_percentile_band.sql": "68f40c64153bc57ba3245c875f466f1848c410145a28125221fcba98ce489ec2",
-    "nf-app/rules/analytics/zone_satisfied_fraction.sql": "7c619c9209d7904015b5fa130c56ac14342d15049c765bd29a53fd5468f85687",
-    "nf-app/rules/pack-postgres.json": "4ed4c8d0f434d7bf3d6ee7b1952449a00500f57b5533863378e390d724a160b0",
-    "nf-app/static/fdd-catalog.json": "e5374cc2842693cf04d9bc6658106c8c6987eb4b41bbfcca3107615520068ed8",
+    "nf-app/rules/analytics/zone_satisfied_fraction.sql": "2a9a489a62e3e005a135a5b1f416dc7ec50670154aa2f9d8b2a7feba52b31170",
+    "nf-app/rules/pack-postgres.json": "753bf2d4e5ca45a7b160c0d936503af193a823d2d676b28215a86c73bb71f02d",
+    "nf-app/static/fdd-catalog.json": "3d6f7416f8d2d721a429caa36e666479f69547b523bd958277e5e789f8666369",
     "nf-app/static/motor-roles.js": "dfa67baaa528cbc1e8dfecb26d236fc83dfe606504fbc1bf1224cdde12470251",
-    "nf-app/static/plot-spec-data.js": "39e7d3261fe3431a5a16bba4397d36a73b140303f2df15262bb2ca7744d87fc8",
+    "nf-app/static/plot-spec-data.js": "45fb101f9f951740d15177f7c3d090aef10de571464861a52dc0c358c7f70579",
     "nf-app/static/roles/openfdd-roles.json": "60e80ca3d8aa603eee74a2ce0c19c9bfd5602afa769d400806701ee66263d954",
     "nf-app/static/roles/role-binding.json": "2a367abc6c47b116ec3a747242398063c6c671a2480ca46f69b75d40204846fc",
     "nf-app/static/roles/roles-223p.ttl": "08930e5e5ac5c66487f574830aaa0176a7df576f81b0f89c7f4f1cbd801de4eb",
     "nf-app/static/roles/roles.sha256": "1480551c1e4cefc371e7a4d5c866071bf449517f1a02a36ee7d3625fc8100dd5",
     "nf-app/timescale/core.sql": "36ae1ee300ac9ff22f33f55f5b1aca182e8e17c62eea5e0571863372b26ebab9",
-    "open_fdd/data/fdd-catalog.json": "e5374cc2842693cf04d9bc6658106c8c6987eb4b41bbfcca3107615520068ed8",
+    "open_fdd/data/fdd-catalog.json": "3d6f7416f8d2d721a429caa36e666479f69547b523bd958277e5e789f8666369",
     "open_fdd/data/plot_spec.schema.json": "73141e4371c43eb29b9271ddb4443d1dfb51c819f1f9e7a2358fbe6e2bb757cb",
     "open_fdd/data/rcx_presets.json": "5768bca5210223c1de97cc3a17ea82e692fecac4e230229d82e963705635781e",
     "open_fdd/data/role_map.json": "dac4a9cdfbf40015ea9ea609cea6fd4cf1c69f918a17a9ed4c8520e2b9fe0578",
