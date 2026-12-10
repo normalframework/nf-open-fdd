@@ -1272,7 +1272,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
   if (kind === 'duckdb') log(`engine duckdb: @duckdb/node-api ${duckdbPin()}, parquet ${parquetDir}, retention ${retentionDays} days`);
   const engine = await timer.run('engine.create', () => makeEngine({ kind, pack, config: kind === 'duckdb'
     ? { memoryLimit: config.duckdbMemoryLimit, threads: config.duckdbThreads,
-        timescale: config.timescale, parquetDir, retentionDays, phase: timer }
+        timescale: config.timescale, parquetDir, retentionDays, nowMs: now, phase: timer }
     : config.timescale }));
   try {
     const tuning = await timer.run('tuning.load', () => loadRoleLimitOverrides({ engine, pack, log, scheduleOption }));

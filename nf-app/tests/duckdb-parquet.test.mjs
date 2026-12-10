@@ -231,3 +231,42 @@ test("two sites on one box keep their own weather; site-less weather is only a f
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("retention cutoff follows the given now, not the wall clock (#1977)", () => {
+  const { retentionCutoffDay } = require("../hooks/lib/duckdb-parquet.js");
+  assert.equal(retentionCutoffDay(90, Date.parse("2026-11-15T12:00:00Z")), "2026-08-17");
+  assert.equal(retentionCutoffDay(1, Date.parse("2026-11-15T00:00:00Z")), "2026-11-14");
+  assert.equal(retentionCutoffDay(1), retentionCutoffDay(1, Date.now()));
+});
+
+test("retention with a pinned now keeps fixture data dated long before the real clock (#1977)", opts, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
+  const fixture = join(dir, "samples", "point_id=p", "date=2026-11-10");
+  const ancient = join(dir, "samples", "point_id=p", "date=2026-01-01");
+  for (const d of [fixture, ancient]) { mkdirSync(d, { recursive: true }); writeFileSync(join(d, "part.parquet"), ""); }
+  try {
+    const { enforceRetention } = require("../hooks/lib/duckdb-parquet.js");
+    const removed = enforceRetention(dir, 90, Date.parse("2026-11-15T00:00:00Z"));
+    assert.equal(removed, 1);
+    assert.equal(existsSync(fixture), true);
+    assert.equal(existsSync(ancient), false);
+    // the wall clock (>= 2026-12 when written) would also prune the fixture once 90 days pass: the pinned now is what protects it
+    assert.equal(enforceRetention(dir, 90, Date.parse("2027-06-01T00:00:00Z")), 1);
+    assert.equal(existsSync(fixture), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("an engine given nowMs prunes against it, not the wall clock (#1977)", opts, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
+  const day = join(dir, "samples", "point_id=p", "date=2026-05-20");
+  mkdirSync(day, { recursive: true });
+  try {
+    const eng = await createEngine({ kind: "duckdb", pack, config: { parquetDir: dir, retentionDays: 30, nowMs: FROM } });
+    await eng.load(input([]));
+    await eng.close();
+    assert.equal(existsSync(day), true);
+  } finally {
+    await releaseDuckDb();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
