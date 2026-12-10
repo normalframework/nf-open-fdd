@@ -152,7 +152,7 @@ async function analyticsLabels(eng, equipmentIds, mode, out) {
       }
     }
   }
-  const db = await SA.openCore("duckdb", points, samples, { siteId: "local", ...(mode === "threads=1" ? { threads: 1 } : {}) });   // threads=1 is the opt-in duckdbThreads; default is uncapped
+  const db = await SA.openCore("duckdb", points, samples, { siteId: "local", ...(mode === "threads=1" ? { config: { threads: 1 } } : {}) });   // threads=1 is the opt-in duckdbThreads; default is uncapped
   const dialect = "postgres";
   try {
     const [t] = await db.query("SELECT CAST(current_setting('threads') AS INTEGER) AS n");
@@ -196,7 +196,7 @@ async function worker(opts, cfg) {
   for (const mode of MODES) {
     for (let round = 0; round < opts.rounds; round++) {
       await releaseDuckDb();
-      const eng = await createEngine({ kind: "duckdb", pack, config: { parquetDir: cfg.dir, retentionDays: 0, ...(mode === "threads=1" ? { threads: 1 } : {}) } });
+      const eng = await createEngine({ kind: "duckdb", pack, config: { parquetDir: cfg.dir, retentionDays: 0, ...(mode === "threads=1" ? { config: { threads: 1 } } : {}) } });
       const labels = {};
       try {
         const s = await eng.settings();

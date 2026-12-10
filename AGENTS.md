@@ -34,7 +34,10 @@ skills are in [`openfdd_agent_spec/skills/`](openfdd_agent_spec/skills/), loaded
    fails. Both backends run the same pinned SQL pack.
 6. **No default engine caps.** DuckDB `memory_limit`/`threads` and Timescale pool or `work_mem` limits are opt-in app
    options for a small host (`duckdbMemoryLimit`, `duckdbThreads` on a 1 GB Raspberry Pi), never defaults.
-   `nf-app/tests/duckdb-engine.test.mjs` pins this.
+   `nf-app/tests/duckdb-engine.test.mjs` pins this. Analytics follows the same opt-in caps: its in-process DuckDB
+   connection takes the validated options of `duckDbOptions` (`engines.js`, env fallbacks included), passed explicitly from
+   the hook config, and has no `SET threads` of its own (`nf-app/tests/sql-analytics-run.test.mjs`). Analytics tests
+   compare floats with a relative 1e-9 tolerance, never exactly.
 7. **Small PRs**, one concern each, with the docs page that describes the change.
 
 ## Tests to run before a PR

@@ -105,34 +105,52 @@ test("DuckDB core: every analytic answers exactly as the Python runner on the sa
   }
 });
 
-// nf-open-fdd #22 / AGENTS.md rule 6: no default engine caps. The analytics connection runs on DuckDB's own thread count;
-// only the opt-in duckdbThreads (or OPENFDD_DUCKDB_THREADS, as for the engines) pins it.
-test("analytics connection: threads are not pinned by default; duckdbThreads is the opt-in cap", async () => {
-  const threadsOf = async (opts) => {
-    const db = await SA.openCore("duckdb", [], [], opts);
-    try { return Number((await db.query("SELECT current_setting('threads') AS n"))[0].n); } finally { db.close(); }
+// nf-open-fdd #22 / AGENTS.md rule 6: no default engine caps. An analytics connection takes the engines' validated DuckDB options
+// (engines.js duckDbOptions): the opt-in memory_limit and threads reach it; unset they are DuckDB's own defaults.
+test("analytics connection: memory_limit and threads reach it when set, are DuckDB's defaults when unset", async () => {
+  const settingsOf = async (config) => {
+    const db = await SA.openCore("duckdb", [], [], { config });
+    try { return (await db.query("SELECT current_setting('threads') AS n, current_setting('memory_limit') AS m"))[0]; } finally { db.close(); }
   };
-  const saved = process.env.OPENFDD_DUCKDB_THREADS;
-  delete process.env.OPENFDD_DUCKDB_THREADS;
+  const plain = await (async () => {   // DuckDB's own defaults on a plain instance
+    const api = await import("@duckdb/node-api");
+    const inst = await api.DuckDBInstance.create(":memory:");
+    const c = await inst.connect();
+    try { return (await c.runAndReadAll("SELECT current_setting('threads') AS n, current_setting('memory_limit') AS m")).getRowObjectsJS()[0]; } finally { c.closeSync(); inst.closeSync(); }
+  })();
+  const saved = { t: process.env.OPENFDD_DUCKDB_THREADS, m: process.env.OPENFDD_DUCKDB_MEMORY_LIMIT };
+  delete process.env.OPENFDD_DUCKDB_THREADS; delete process.env.OPENFDD_DUCKDB_MEMORY_LIMIT;
   try {
-    const bare = await threadsOf({});
-    if (availableParallelism() > 1) assert.notEqual(bare, 1, "no default pin to one thread");
-    assert.equal(bare, await (async () => {   // DuckDB's own default on a plain instance
-      const api = await import("@duckdb/node-api");
-      const inst = await api.DuckDBInstance.create(":memory:");
-      const c = await inst.connect();
-      try { return Number((await c.runAndReadAll("SELECT current_setting('threads') AS n")).getRowObjectsJS()[0].n); } finally { c.closeSync(); inst.closeSync(); }
-    })(), "equals DuckDB's default");
-    assert.equal(await threadsOf({ threads: 1 }), 1, "the opt-in option pins it");
-    SA.setThreads(2);
-    assert.equal(await threadsOf({}), 2, "the hook's duckdbThreads reaches every analytics connection");
-    SA.setThreads(undefined);
-    assert.equal(await threadsOf({}), bare, "and unsetting it restores the default");
+    for (const unset of [undefined, {}, { threads: "", memoryLimit: null }]) {
+      const d = await settingsOf(unset);
+      assert.equal(Number(d.n), Number(plain.n), "threads: DuckDB's default");
+      assert.equal(String(d.m), String(plain.m), "memory_limit: DuckDB's default");
+    }
+    if (availableParallelism() > 1) assert.notEqual(Number((await settingsOf({})).n), 1, "no default pin to one thread");
+    const one = await settingsOf({ threads: 1, memoryLimit: "96MB" });
+    assert.equal(Number(one.n), 1, "threads reaches the connection");
+    const capped = String(one.m);
+    assert.notEqual(capped, String(plain.m), "memory_limit reaches the connection");
+    assert.match(capped, /^9[0-9.]* ?MiB$|^96/i, `memory_limit near 96MB, got ${capped}`);
     process.env.OPENFDD_DUCKDB_THREADS = "1";
-    assert.equal(await threadsOf({}), 1, "env override, as for the engines");
-    await assert.rejects(() => SA.openCore("duckdb", [], [], { threads: 0 }), /threads/);
+    assert.equal(Number((await settingsOf({})).n), 1, "env fallback, as for the engines");
+    assert.equal(Number((await settingsOf({ threads: 2 })).n), 2, "the option wins over the env");
+    delete process.env.OPENFDD_DUCKDB_THREADS;
+    await assert.rejects(() => SA.openCore("duckdb", [], [], { config: { threads: 0 } }), /threads/);
+    await assert.rejects(() => SA.openCore("duckdb", [], [], { config: { memoryLimit: "lots" } }), /memoryLimit/);
+    // every grid entry point passes it on, and so does the hook (sql_grid with the app options)
+    const eg = { t: [0, 60000], cols: { fan: [1, 1], outdoor_air_intake_temperature: [5, 5], return_air_temperature: [21, 21], mixed_air_temperature: [12, 12] } };
+    await assert.rejects(() => SA.econFromGrid("duckdb", eg, { threads: 0 }), /threads/);
+    await SA.econFromGrid("duckdb", eg, { threads: 1, memoryLimit: "256MB" });   // a valid cap still runs
+    const analytics = require("../hooks/analytics.js");
+    const wireGrid = { t: eg.t, cols: Object.fromEntries(Object.entries(eg.cols).map(([k, v]) => [k, [[v[0], 2]]])) };
+    const args = { tool: "sql_grid", kind: "econ", grid: JSON.stringify(wireGrid) };
+    const bad = await analytics.handle({ sdk: { logEvent() {} }, args, config: { duckdbThreads: 0 } });
+    assert.equal(bad.ok, false);
+    assert.match(String(bad.error), /threads/, "the hook's duckdbThreads reaches the analytics connection");
+    const good = await analytics.handle({ sdk: { logEvent() {} }, args, config: { duckdbThreads: 1, duckdbMemoryLimit: "256MB" } });
+    assert.equal(good.ok, true, JSON.stringify(good));
   } finally {
-    SA.setThreads(undefined);
-    if (saved === undefined) delete process.env.OPENFDD_DUCKDB_THREADS; else process.env.OPENFDD_DUCKDB_THREADS = saved;
+    for (const [k, v] of [["OPENFDD_DUCKDB_THREADS", saved.t], ["OPENFDD_DUCKDB_MEMORY_LIMIT", saved.m]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
