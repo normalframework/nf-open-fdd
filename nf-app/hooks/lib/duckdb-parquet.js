@@ -278,14 +278,24 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds 
   const equipFilter = equipmentIds && equipmentIds.length
     ? ` AND (${weatherKey} OR ${equipKey(siteId, equipmentIds)})`
     : "";
+  // The newest batch wins per (kind, site, point, role, ts). An arg_max aggregate on purpose, not row_number() OVER (...) = 1:
+  // on DuckDB 2.0.1 that window over read_parquet silently dropped rows when the scan ran on several threads (core #1973),
+  // and the engine runs uncapped. The struct keeps an explicit NULL value (a derived role found unknown) from losing to an
+  // older row. COALESCE(batch_id, ''): arg_max ignores rows whose order key is NULL, so a key whose only row has no batch_id
+  // would come back NULL; '' sorts below every real batch id (VARCHAR) and keeps its columns.
   await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_window AS
-    SELECT point_id, date, ts_ms, value, value_text, site_id, equipment_id, role, kind, unit, batch_id
+    SELECT point_id, r.date AS date, ts_ms, r.value AS value, r.value_text AS value_text, site_id,
+      r.equipment_id AS equipment_id, role, kind, r.unit AS unit, r.batch_id AS batch_id
     FROM (
-      SELECT *, row_number() OVER (PARTITION BY kind, site_id, point_id, role, ts_ms ORDER BY batch_id DESC) AS rn
+      SELECT kind, site_id, point_id, role, ts_ms,
+        arg_max(struct_pack(date := date, value := value, value_text := value_text,
+          equipment_id := equipment_id, unit := unit, batch_id := batch_id), COALESCE(batch_id, '')) AS r
       FROM read_parquet(${sqlStr(glob)}, hive_partitioning = true, union_by_name = true)
       WHERE CAST(date AS VARCHAR) >= ${sqlStr(d0)} AND CAST(date AS VARCHAR) <= ${sqlStr(d1)}
+        AND ts_ms >= ${Math.trunc(fromMs)} AND ts_ms < ${Math.trunc(toMs)}
+      GROUP BY kind, site_id, point_id, role, ts_ms
     ) q
-    WHERE rn = 1 AND ts_ms >= ${Math.trunc(fromMs)} AND ts_ms < ${Math.trunc(toMs)}${equipFilter}`);
+    WHERE true${equipFilter}`);
 }
 
 async function viewHistory(conn, columns, equipmentIds, quoteId, siteId = "") {

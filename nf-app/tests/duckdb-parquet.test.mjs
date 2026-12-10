@@ -135,6 +135,33 @@ test("one NF point bound to two roles keeps both roles at every timestamp (no ar
   }
 });
 
+test("a sample whose only row has a NULL batch_id keeps its columns (arg_max order key is NULL-safe)", opts, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
+  try {
+    const uuid = "33333333-3333-3333-3333-333333333333";
+    const date = new Date(FROM).toISOString().slice(0, 10);
+    const pdir = join(dir, "samples", `point_id=${uuid}`, `date=${date}`);
+    mkdirSync(pdir, { recursive: true });
+    const { DuckDBInstance } = await import("@duckdb/node-api");
+    const inst = await DuckDBInstance.create(":memory:");
+    const c = await inst.connect();
+    await c.run(`COPY (SELECT CAST(${FROM} AS BIGINT) AS ts_ms, CAST(1 AS DOUBLE) AS value, CAST(NULL AS VARCHAR) AS value_text,
+      'site-1' AS site_id, 'AHU-1' AS equipment_id, 'fan_status' AS role, 'history' AS kind, '' AS unit, CAST(NULL AS VARCHAR) AS batch_id)
+      TO '${join(pdir, "part-legacy.parquet").split(String.fromCharCode(92)).join("/")}' (FORMAT parquet)`);
+    c.closeSync?.();
+    inst.closeSync?.();
+    const eng = await createEngine({ kind: "duckdb", pack, config: { parquetDir: dir, retentionDays: 0 } });
+    await eng.load(input([]));
+    const wide = await eng.windowHistory("AHU-1");
+    assert.equal(wide.length, 1);
+    assert.equal(wide[0].fan_status, 1, "the row keeps its value, not NULL");
+    await eng.close();
+  } finally {
+    await releaseDuckDb();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("two sites sharing one equipment id keep separate windows (#12)", opts, async () => {
   const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
   try {
