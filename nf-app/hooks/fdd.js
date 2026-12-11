@@ -405,6 +405,17 @@ function metricUnit(column) {
 }
 
 
+/** nf-open-fdd#25 (core #1984): the 30 fan-state rules do not assess an AHU whose run proof resolves only through its
+ *  feeder; SQL returns covered_hours 0. Say which point is missing. Message plumbing: the rule's own role list and the
+ *  resolver's tier decide, nothing is computed here. */
+const FAN_BINDING_REASON = "no covered time: bind this unit's supply fan status or command (its run proof resolves only through the feeding equipment)";
+function noFanBinding(r, proof, out, gateOn) {
+  if (!gateOn || !proof || !proof.found || proof.tier !== 'feeder') return false;
+  if (out.status !== 'not-assessed' || out.coverage !== 0) return false;
+  const roles = [...(r.required || []), ...(r.optional || [])];
+  return roles.includes('supply_fan_operating_status') || roles.includes('supply_fan_command');
+}
+
 /**
  * What one rule run publishes.
  * @returns {{ kind: string, status: 'ok'|'fault'|'not-assessed', value: any, unit: string,
@@ -1537,6 +1548,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
               summary.airref_rules = (summary.airref_rules || 0) + 1;
             }
           }
+          if (noFanBinding(r, proof, out, gateOn)) out.reason = FAN_BINDING_REASON;
           const sensorFaultHours = row && row.sensor_fault_hours;
           const perSensor = row && row.sensor_rows || [];
           const sensorById = new Map(ruleSensors.map((sensor) => [sensor.point.uuid, {
@@ -1890,4 +1902,4 @@ async function hook({ sdk, config, ...rest }) {
   }
   return summary;
 }
-module.exports = Object.assign(hook, { epochGrid, loadShared, applyOatPolicy, siteOccupancy, siteZoneFraction, siteZoneBandFor, ZONE_FRACTION_ROLE, runFdd, loadRoleLimitOverrides, modelProblemOf, loadModel, pickEngine, duckdbLoadable: engineBuild.duckdbLoadable, nameUuid, resultKey, resultUuid, sensorResultUuid, timelineUuid, timelineSamples, buildInput, buildSensorInput, siPlan, resultValue, equipmentResult, resultRecords, OFDD_RESULT_ATTRS, bacnetPlan, chunkBySize });
+module.exports = Object.assign(hook, { epochGrid, loadShared, applyOatPolicy, siteOccupancy, siteZoneFraction, siteZoneBandFor, ZONE_FRACTION_ROLE, runFdd, loadRoleLimitOverrides, modelProblemOf, loadModel, pickEngine, duckdbLoadable: engineBuild.duckdbLoadable, nameUuid, resultKey, resultUuid, sensorResultUuid, timelineUuid, timelineSamples, buildInput, buildSensorInput, siPlan, resultValue, noFanBinding, FAN_BINDING_REASON, equipmentResult, resultRecords, OFDD_RESULT_ATTRS, bacnetPlan, chunkBySize });
