@@ -99,6 +99,23 @@ async function loadModel(http, g) {
   return model;
 }
 
+// ---- the SQL analytics runners, one map -----------------------------------------------------------------------------------
+/**
+ * kind -> function(grid, specsOrOpts) for the seven SQL analytics (#1649: SQL run in-process on DuckDB, never JS math).
+ * Used by the dashboard sandbox and by sql_grid. dbConfig = { memoryLimit?, threads? } (opt-in DuckDB caps).
+ */
+function gridRunners(SA, dbConfig) {
+  return {
+    runtime: (g, specs) => SA.runtimeFromGrid('duckdb', g, specs, dbConfig),
+    motor: (g, specs) => SA.motorFromGrid('duckdb', g, specs, dbConfig),
+    zoneBand: (g, opts) => SA.zoneBandFromGrid('duckdb', g, opts, dbConfig),
+    boxPlot: (g, opts) => SA.boxPlotFromGrid('duckdb', g, opts, dbConfig),
+    mech: (g, specs) => SA.mechFromGrid('duckdb', g, specs, dbConfig),
+    econ: (g) => SA.econFromGrid('duckdb', g, dbConfig),
+    bas: (g) => SA.basFromGrid('duckdb', g, { dbConfig }),
+  };
+}
+
 // ---- the dashboard code in a sandbox ------------------------------------------------------------------------------------
 /**
  * model.js, fdd.js, schedule.js, charts.js, rcx*.js ... in one vm context. `Date` is pinned to `nowMs` (the window end
@@ -116,13 +133,7 @@ function loadSandbox(http, nowMs, tzSources, dbConfig) {
     localStorage: { getItem: () => 'si' },                  // calculations are SI whatever the display system
     // #1649: the analytics are SQL (sql/analytics/*.sql) run in-process on DuckDB, never JS math
     ofddSqlAnalytics: {
-      runtime: (g, specs) => require('./lib/sql-analytics.js').runtimeFromGrid('duckdb', g, specs, dbConfig),
-      motor: (g, specs) => require('./lib/sql-analytics.js').motorFromGrid('duckdb', g, specs, dbConfig),
-      zoneBand: (g, opts) => require('./lib/sql-analytics.js').zoneBandFromGrid('duckdb', g, opts, dbConfig),
-      boxPlot: (g, opts) => require('./lib/sql-analytics.js').boxPlotFromGrid('duckdb', g, opts, dbConfig),
-      mech: (g, specs) => require('./lib/sql-analytics.js').mechFromGrid('duckdb', g, specs, dbConfig),
-      econ: (g) => require('./lib/sql-analytics.js').econFromGrid('duckdb', g, dbConfig),
-      bas: (g) => require('./lib/sql-analytics.js').basFromGrid('duckdb', g, undefined, dbConfig),
+      ...gridRunners(require('./lib/sql-analytics.js'), dbConfig),
     },
     api: async (p) => (await http.get(p)).data,
   });
@@ -407,7 +418,7 @@ async function explain_missing_rcx_view(sb, args) {
  */
 async function sqlGrid(args, dbConfig) {
   const wire = require('../static/sql-analytics-client.js');
-  const SA = require('./lib/sql-analytics.js');
+  const runners = gridRunners(require('./lib/sql-analytics.js'), dbConfig);
   const kind = String(args.kind || '');
   if (!['runtime', 'motor', 'zoneband', 'boxplot', 'mech', 'econ', 'bas'].includes(kind)) throw new ToolError('sql_grid: args.kind must be runtime, motor, zoneband, boxplot, mech, econ or bas');
   const parse = (k) => {
@@ -418,12 +429,12 @@ async function sqlGrid(args, dbConfig) {
   const asTool = (f) => { try { return f(); } catch (e) { throw e instanceof ToolError ? e : new ToolError(errText(e)); } };
   const g = asTool(() => wire.decodeGrid(parse('grid'), { maxCols: kind === 'zoneband' ? wire.LIMITS.zoneCols : kind === 'boxplot' ? wire.LIMITS.boxCols : wire.LIMITS.cols }));
   const specs = kind === 'runtime' || kind === 'motor' || kind === 'zoneband' || kind === 'boxplot' || kind === 'mech' ? asTool(() => wire.checkSpecs(parse('specs'))) : null;
-  const run = { runtime: () => SA.runtimeFromGrid('duckdb', g, specs, dbConfig), motor: () => SA.motorFromGrid('duckdb', g, specs, dbConfig),
-    zoneband: () => SA.zoneBandFromGrid('duckdb', g, { bucketSeconds: specs[0] && specs[0].bucket_seconds, minZones: specs[0] && specs[0].min_zones }, dbConfig),
-    boxplot: () => SA.boxPlotFromGrid('duckdb', g, { series: specs[0] && specs[0].series, proofs: specs[0] && specs[0].proofs, useFilter: !specs[0] || specs[0].use_filter !== false,
-      perSeries: specs[0] && specs[0].per_series, total: specs[0] && specs[0].total }, dbConfig),
-    mech: () => SA.mechFromGrid('duckdb', g, specs, dbConfig),
-    econ: () => SA.econFromGrid('duckdb', g, dbConfig), bas: () => SA.basFromGrid('duckdb', g, undefined, dbConfig) }[kind];
+  const run = {
+    runtime: () => runners.runtime(g, specs), motor: () => runners.motor(g, specs),
+    zoneband: () => runners.zoneBand(g, { bucketSeconds: specs[0] && specs[0].bucket_seconds, minZones: specs[0] && specs[0].min_zones }),
+    boxplot: () => runners.boxPlot(g, { series: specs[0] && specs[0].series, proofs: specs[0] && specs[0].proofs, useFilter: !specs[0] || specs[0].use_filter !== false,
+      perSeries: specs[0] && specs[0].per_series, total: specs[0] && specs[0].total }),
+    mech: () => runners.mech(g, specs), econ: () => runners.econ(g), bas: () => runners.bas(g) }[kind];
   return { kind, result: wire.encodeResult(kind, await run()) };
 }
 

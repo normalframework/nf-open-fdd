@@ -343,10 +343,10 @@ function rcxAirFeeds(model, site, catalog) {
 }
 
 /** The supply-fan-on threshold (0-1 fraction): the pinned pack's runtime default FAN_ON_MIN, the value the rules use
- *  (runtime-defaults.js, generated from rules/pack-postgres.json). 0 (any signal is on) when that file is not loaded. */
+ *  (runtime-defaults.js, generated from rules/pack-postgres.json). 0.05, the pack's value, when that file is not loaded. */
 function rcxFanOnMin() {
   const v = globalThis.ofddRuntimeDefaults && globalThis.ofddRuntimeDefaults.FAN_ON_MIN;
-  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+  return typeof v === "number" && Number.isFinite(v) ? v : 0.05;
 }
 
 /** Fan status/command sample (0-1 or 0-100) -> on? with the rules' FAN_ON_MIN. */

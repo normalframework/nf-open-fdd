@@ -841,3 +841,18 @@ test("fdd hook: a VAV's run proof is its AHU's fan status (airRef); a VAV with n
     });
   }
 }
+test("nf#25: an AHU proven only by its feeder, with a fan-state rule at covered_hours 0, names the missing fan point", () => {
+  const f = { output_columns: ["equipment_id", "fault_hours", "covered_hours"] };
+  const out = hook.resultValue(f, { fault_hours: null, covered_hours: 0 });
+  assert.equal(out.status, "not-assessed");
+  const fanRule = { required: ["mixed_air_temperature"], optional: ["supply_fan_operating_status", "supply_fan_command"] };
+  const feeder = { found: true, tier: "feeder", via: "airRef" };
+  assert.equal(hook.noFanBinding(fanRule, feeder, out, true), true);
+  assert.match(hook.FAN_BINDING_REASON, /bind this unit's supply fan status or command/);
+  // not a feeder proof, not gated, no fan role on the rule, or covered time exists: the generic message stays
+  assert.equal(hook.noFanBinding(fanRule, { found: true, tier: "own", via: "self" }, out, true), false);
+  assert.equal(hook.noFanBinding(fanRule, feeder, out, false), false);
+  assert.equal(hook.noFanBinding({ required: ["supply_air_temperature"], optional: [] }, feeder, out, true), false);
+  const covered = hook.resultValue(f, { fault_hours: null, covered_hours: 2 });
+  assert.equal(hook.noFanBinding(fanRule, feeder, covered, true), false);
+});

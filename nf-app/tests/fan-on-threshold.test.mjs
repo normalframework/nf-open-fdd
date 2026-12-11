@@ -49,3 +49,11 @@ test("no hard-coded fan-on number is left in the fan-on paths", () => {
     assert.ok(!/frac\([^)]*\)\)?\s*(\?\?\s*0\))?\s*>\s*0\.(5|05|01)\b/.test(src), `${f} compares a fan fraction to a literal`);
   }
 });
+
+test("the shipped FAN_ON_MIN equals the pinned pack's, and the fallback (no runtime-defaults) is 0.05 (#1979)", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(readFileSync(new URL("runtime-defaults.js", dir), "utf8"), ctx);
+  assert.equal(ctx.ofddRuntimeDefaults.FAN_ON_MIN, pack.rule_tuning_templates.runtime_defaults.FAN_ON_MIN);
+  assert.equal(vm.runInContext("rcxFanOnMin()", load(null)), 0.05);
+  assert.equal(vm.runInContext("rcxFanOnMin()", load({ FAN_ON_MIN: pack.rule_tuning_templates.runtime_defaults.FAN_ON_MIN })), 0.05);
+});

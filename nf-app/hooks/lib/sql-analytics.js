@@ -625,9 +625,9 @@ function webMaxAgeMs(t, bas, web) {
 /**
  * BAS vs web outdoor air from one aligned grid g = { t, cols: { bas, web } } (degC): the paired samples
  * (bas_vs_web_points.sql) and their statistics (bas_vs_web_oat.sql). Returns { rows: [{t, bas, web, d}], band,
- * stats: { n, bias, mae, maxAbs, withinBand } }. maxAgeMs overrides the as-of limit (default webMaxAgeMs).
+ * stats: { n, bias, mae, maxAbs, withinBand } }. maxAgeMs overrides the as-of limit (default webMaxAgeMs); dbConfig = opt-in DuckDB caps.
  */
-async function basFromGrid(engine, g, { bandC = BAS_WEB_BAND_C, maxAgeMs = null } = {}, dbConfig) {
+async function basFromGrid(engine, g, { bandC = BAS_WEB_BAND_C, maxAgeMs = null, dbConfig = undefined } = {}) {
   const t = g.t, empty = { rows: [], band: bandC, stats: { n: 0, bias: null, mae: null, maxAbs: null, withinBand: null } };
   const bas = g.cols.bas || [], web = g.cols.web || [];
   const samples = [];
