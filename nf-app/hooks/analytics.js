@@ -103,8 +103,9 @@ async function loadModel(http, g) {
 /**
  * model.js, fdd.js, schedule.js, charts.js, rcx*.js ... in one vm context. `Date` is pinned to `nowMs` (the window end
  * is "now" for the browser code too, and the tests need a fixed clock); `api` is the browser's api() on the read-only http.
+ * dbConfig = { memoryLimit?, threads? }: the opt-in DuckDB caps for the analytics connections.
  */
-function loadSandbox(http, nowMs, tzSources) {
+function loadSandbox(http, nowMs, tzSources, dbConfig) {
   class PinnedDate extends Date {
     /** @param {any[]} a */
     constructor(...a) { super(.../** @type {[any]} */ (a.length ? a : [nowMs])); }
@@ -115,13 +116,13 @@ function loadSandbox(http, nowMs, tzSources) {
     localStorage: { getItem: () => 'si' },                  // calculations are SI whatever the display system
     // #1649: the analytics are SQL (sql/analytics/*.sql) run in-process on DuckDB, never JS math
     ofddSqlAnalytics: {
-      runtime: (g, specs) => require('./lib/sql-analytics.js').runtimeFromGrid('duckdb', g, specs),
-      motor: (g, specs) => require('./lib/sql-analytics.js').motorFromGrid('duckdb', g, specs),
-      zoneBand: (g, opts) => require('./lib/sql-analytics.js').zoneBandFromGrid('duckdb', g, opts),
-      boxPlot: (g, opts) => require('./lib/sql-analytics.js').boxPlotFromGrid('duckdb', g, opts),
-      mech: (g, specs) => require('./lib/sql-analytics.js').mechFromGrid('duckdb', g, specs),
-      econ: (g) => require('./lib/sql-analytics.js').econFromGrid('duckdb', g),
-      bas: (g) => require('./lib/sql-analytics.js').basFromGrid('duckdb', g),
+      runtime: (g, specs) => require('./lib/sql-analytics.js').runtimeFromGrid('duckdb', g, specs, dbConfig),
+      motor: (g, specs) => require('./lib/sql-analytics.js').motorFromGrid('duckdb', g, specs, dbConfig),
+      zoneBand: (g, opts) => require('./lib/sql-analytics.js').zoneBandFromGrid('duckdb', g, opts, dbConfig),
+      boxPlot: (g, opts) => require('./lib/sql-analytics.js').boxPlotFromGrid('duckdb', g, opts, dbConfig),
+      mech: (g, specs) => require('./lib/sql-analytics.js').mechFromGrid('duckdb', g, specs, dbConfig),
+      econ: (g) => require('./lib/sql-analytics.js').econFromGrid('duckdb', g, dbConfig),
+      bas: (g) => require('./lib/sql-analytics.js').basFromGrid('duckdb', g, undefined, dbConfig),
     },
     api: async (p) => (await http.get(p)).data,
   });
@@ -404,7 +405,7 @@ async function explain_missing_rcx_view(sb, args) {
  * sql_grid {kind: runtime | motor | zoneband | boxplot | mech | econ | bas, grid, specs?}: the dashboard's SQL analytics on a grid the browser sends
  * (static/sql-analytics-client.js wire format). The answer is never capped: a truncated chart would be wrong.
  */
-async function sqlGrid(args) {
+async function sqlGrid(args, dbConfig) {
   const wire = require('../static/sql-analytics-client.js');
   const SA = require('./lib/sql-analytics.js');
   const kind = String(args.kind || '');
@@ -417,12 +418,12 @@ async function sqlGrid(args) {
   const asTool = (f) => { try { return f(); } catch (e) { throw e instanceof ToolError ? e : new ToolError(errText(e)); } };
   const g = asTool(() => wire.decodeGrid(parse('grid'), { maxCols: kind === 'zoneband' ? wire.LIMITS.zoneCols : kind === 'boxplot' ? wire.LIMITS.boxCols : wire.LIMITS.cols }));
   const specs = kind === 'runtime' || kind === 'motor' || kind === 'zoneband' || kind === 'boxplot' || kind === 'mech' ? asTool(() => wire.checkSpecs(parse('specs'))) : null;
-  const run = { runtime: () => SA.runtimeFromGrid('duckdb', g, specs), motor: () => SA.motorFromGrid('duckdb', g, specs),
-    zoneband: () => SA.zoneBandFromGrid('duckdb', g, { bucketSeconds: specs[0] && specs[0].bucket_seconds, minZones: specs[0] && specs[0].min_zones }),
+  const run = { runtime: () => SA.runtimeFromGrid('duckdb', g, specs, dbConfig), motor: () => SA.motorFromGrid('duckdb', g, specs, dbConfig),
+    zoneband: () => SA.zoneBandFromGrid('duckdb', g, { bucketSeconds: specs[0] && specs[0].bucket_seconds, minZones: specs[0] && specs[0].min_zones }, dbConfig),
     boxplot: () => SA.boxPlotFromGrid('duckdb', g, { series: specs[0] && specs[0].series, proofs: specs[0] && specs[0].proofs, useFilter: !specs[0] || specs[0].use_filter !== false,
-      perSeries: specs[0] && specs[0].per_series, total: specs[0] && specs[0].total }),
-    mech: () => SA.mechFromGrid('duckdb', g, specs),
-    econ: () => SA.econFromGrid('duckdb', g), bas: () => SA.basFromGrid('duckdb', g) }[kind];
+      perSeries: specs[0] && specs[0].per_series, total: specs[0] && specs[0].total }, dbConfig),
+    mech: () => SA.mechFromGrid('duckdb', g, specs, dbConfig),
+    econ: () => SA.econFromGrid('duckdb', g, dbConfig), bas: () => SA.basFromGrid('duckdb', g, undefined, dbConfig) }[kind];
   return { kind, result: wire.encodeResult(kind, await run()) };
 }
 
@@ -486,9 +487,11 @@ async function handle({ sdk, args = {}, config = {}, now = () => Date.now(), con
   let result;
   try {
     if (!Object.prototype.hasOwnProperty.call(TOOLS, tool) && tool !== 'sql_grid') throw new ToolError(`args.tool must be one of ${[...Object.keys(TOOLS), 'sql_grid'].join(', ')}`);
+    // the engines' opt-in DuckDB caps (duckdbMemoryLimit, duckdbThreads) apply to the analytics connections too; no default cap
+    const dbConfig = { memoryLimit: config && config.duckdbMemoryLimit, threads: config && config.duckdbThreads };
     if (tool === 'sql_grid') {
       // #1649: the dashboard's analytics, run as SQL on the grid the browser sends (no NF reads, no model)
-      result = { ok: true, tool, ...(await sqlGrid(args)) };
+      result = { ok: true, tool, ...(await sqlGrid(args, dbConfig)) };
       result.ms = now() - t0;
       const text = JSON.stringify(result);
       log(text);
@@ -499,7 +502,7 @@ async function handle({ sdk, args = {}, config = {}, now = () => Date.now(), con
     const cfg = settings.normalizeConfig(config);
     const nfSites = (await siteTz.loadNfSites(http)).sites;
     const calendars = tool === 'analyze_ahu_weekly_runtime' ? await loadCalendars(cfg, connect, log) : {};
-    const g = loadSandbox(http, nowMs, { appOption: siteTz.knownZone(siteTz.optionOf(cfg)), sites: nfSites, weatherOff: !settings.weatherEnabled(cfg), assumeSingle: settings.assumeSingleFeeder(cfg), calendars });
+    const g = loadSandbox(http, nowMs, { appOption: siteTz.knownZone(siteTz.optionOf(cfg)), sites: nfSites, weatherOff: !settings.weatherEnabled(cfg), assumeSingle: settings.assumeSingleFeeder(cfg), calendars }, dbConfig);
     const model = await loadModel(http, g);
     const out = await TOOLS[tool]({ g, model, http, now: nowMs }, args);
     result = { ok: true, tool, ms: now() - t0, ...out };

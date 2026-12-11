@@ -9,6 +9,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { duckDbOptions } = require("./engines");
 
 const TEMPLATE_DIR = path.join(__dirname, "..", "..", "rules", "analytics");
 const TS_MS = { sqlite: "s.ts", postgres: "CAST(EXTRACT(EPOCH FROM s.ts) * 1000 AS BIGINT)", duckdb: "CAST(EXTRACT(EPOCH FROM s.ts) * 1000 AS BIGINT)" };
@@ -327,7 +328,7 @@ function renderBasWebTemplate(name, engine, pairs, { siteId = "local", bandC = B
  * An in-process database with fdd.point + fdd.input_sample (a view over fdd.sample_store). samples: [[pointKey, tsMs,
  * value]] (SI, UTC ms). Returns { engine, query(sql) -> rows, close() }. SQLite stores integer ms; PGlite timestamptz.
  */
-async function openDuckCore(points, samples, siteId) {
+async function openDuckCore(points, samples, siteId, config = {}) {
   let api;
   try { api = await import("@duckdb/node-api"); }
   catch (e) {
@@ -335,13 +336,12 @@ async function openDuckCore(points, samples, siteId) {
     /** @type {any} */ (err).code = "OPENFDD_DUCKDB_UNAVAILABLE";
     throw err;
   }
-  const instance = await api.DuckDBInstance.create(":memory:", {
-    autoinstall_known_extensions: "false", autoload_known_extensions: "false", temp_directory: "",
-  });
+  // The same validated options as the engines (engines.js duckDbOptions): the opt-in memory_limit and threads, env fallbacks and
+  // the fixed offline / no-disk settings. No default cap: unset means DuckDB's own defaults.
+  const instance = await api.DuckDBInstance.create(":memory:", duckDbOptions(config || {}));
   const conn = await instance.connect();
   const num = (v) => (typeof v === "bigint" ? Number(v) : typeof v === "object" && v && typeof v.toDouble === "function" ? v.toDouble() : v);
   await conn.run("SET TimeZone = 'UTC'");
-  await conn.run("SET threads = 1");   // one thread: AVG stays the same number on every run
   await conn.run("CREATE SCHEMA fdd");
   await conn.run("CREATE TABLE fdd.point (site_id VARCHAR NOT NULL, point_key VARCHAR NOT NULL, equipment_id VARCHAR, role VARCHAR, PRIMARY KEY (site_id, point_key))");
   await conn.run("CREATE TABLE fdd.sample_store (site_id VARCHAR NOT NULL, point_key VARCHAR NOT NULL, ts TIMESTAMPTZ NOT NULL, value DOUBLE)");
@@ -365,11 +365,16 @@ async function openDuckCore(points, samples, siteId) {
   };
 }
 
-async function openCore(engine, points, samples, { siteId = "local" } = {}) {
+/**
+ * @param {string} engine @param {any[]} points @param {any[]} samples
+ * @param {{siteId?: string, config?: {memoryLimit?: string, threads?: number | string}}} [o] config = the engines' opt-in DuckDB options
+ *   (app options duckdbMemoryLimit / duckdbThreads, env OPENFDD_DUCKDB_*); passed explicitly, there is no module default.
+ */
+async function openCore(engine, points, samples, { siteId = "local", config } = {}) {
   if (engine !== "duckdb") {
     throw new Error(`analytics SQL runs on DuckDB (got ${JSON.stringify(engine)}). There is no SQLite and no PGlite.`);
   }
-  return openDuckCore(points, samples, siteId);
+  return openDuckCore(points, samples, siteId, config);
 }
 
 // ---------------------------------------------------------------- grid adapters (the RCx data entry points)
@@ -382,7 +387,7 @@ async function openCore(engine, points, samples, { siteId = "local" } = {}) {
  * occupancy is evaluated at each sample time (the SQL books an interval by the state at its start). A week with no
  * running time has no entry (the SQL, like pandas, emits weeks with ON time only).
  */
-async function runtimeFromGrid(engine, g, specs) {
+async function runtimeFromGrid(engine, g, specs, dbConfig) {
   const points = [], samples = [], oats = [], weeks = [], occupied = [];
   const t = g.t;
   specs = require("../../static/sql-analytics-client.js").plainRuntimeSpecs(t, specs);
@@ -401,7 +406,7 @@ async function runtimeFromGrid(engine, g, specs) {
     if (s.occupied) for (const [a, b] of s.occupied) occupied.push([eq, a, b]);
   });
   const anyOcc = specs.some((s) => s.occupied);
-  const db = await openCore(engine, points, samples);
+  const db = await openCore(engine, points, samples, { config: dbConfig });
   try {
     const rows = await db.query(renderRuntime(dialectOf(engine),
       { oats, weeks, occupied: anyOcc ? occupied : null }));
@@ -427,7 +432,7 @@ async function runtimeFromGrid(engine, g, specs) {
  * an ambiguous family out; the companion skipped query names it. Weeks are per equipment (the first spec that has them).
  * Returns { rows: [{ equip, family, signal, weekStartMs, hours, n, partial }], skipped: [{ equip, family, nPoints, reason }] }.
  */
-async function motorFromGrid(engine, g, specs) {
+async function motorFromGrid(engine, g, specs, dbConfig) {
   const points = [], samples = [], weeks = [];
   const t = g.t;
   specs = require("../../static/sql-analytics-client.js").plainRuntimeSpecs(t, specs.map((s) => ({ ...s, oat: null, occ: null })));
@@ -439,7 +444,7 @@ async function motorFromGrid(engine, g, specs) {
     if (s.weeks && !weeksOf.has(equip)) weeksOf.set(equip, s.weeks);
   });
   for (const [equip, ks] of weeksOf) for (const k of ks) weeks.push([equip, k]);
-  const db = await openCore(engine, points, samples);
+  const db = await openCore(engine, points, samples, { config: dbConfig });
   try {
     const rows = await db.query(renderRuntime(dialectOf(engine), { weeks }));
     const skipped = await db.query(renderRuntimeSkipped(dialectOf(engine)));
@@ -458,7 +463,7 @@ async function motorFromGrid(engine, g, specs) {
  * per zone, degC. opts = { bucketSeconds, minZones? }. Returns [{ t, n, p10, p50, p90 }] per grid time that has a sample
  * (the percentiles are null when fewer than minZones zones report). The math is sql/analytics/zone_percentile_band.sql.
  */
-async function zoneBandFromGrid(engine, g, opts) {
+async function zoneBandFromGrid(engine, g, opts, dbConfig) {
   const keys = Object.keys(g.cols), points = [], samples = [];
   keys.forEach((k, i) => {
     points.push({ point_key: `z${i}`, equipment_id: null, role: null });
@@ -466,7 +471,7 @@ async function zoneBandFromGrid(engine, g, opts) {
     for (let j = 0; j < g.t.length; j++) if (col[j] != null && Number.isFinite(Number(col[j]))) samples.push([`z${i}`, g.t[j], Number(col[j])]);
   });
   const sql = renderZoneBand(opts);
-  const db = await openCore(engine, points, samples);
+  const db = await openCore(engine, points, samples, { config: dbConfig });
   try {
     await db.query("CREATE TEMP VIEW zb_sample AS SELECT point_key AS zone_key, CAST(EXTRACT(EPOCH FROM ts) * 1000 AS BIGINT) AS ts_ms, value FROM fdd.input_sample");
     const rows = await db.query(sql);
@@ -488,7 +493,7 @@ const box6 = (v) => (v == null ? null : Math.round(Number(v) * 1e6) / 1e6);
  * whisker_hi, filter_status }], outliers: [{ key, equip, role, ts_ms, value }] }; the statistics are null below 5 samples. The math
  * is sql/analytics/box_plot_stats.sql and box_plot_outliers.sql (rounded to 6 decimals, like the pandas twin).
  */
-async function boxPlotFromGrid(engine, g, opts) {
+async function boxPlotFromGrid(engine, g, opts, dbConfig) {
   const series = (opts && opts.series) || [], proofs = (opts && opts.proofs) || [];
   if (!Array.isArray(series) || !Array.isArray(proofs)) throw new Error("box plot: series and proofs must be arrays");
   const have = (c) => Object.prototype.hasOwnProperty.call(g.cols, c);
@@ -516,7 +521,7 @@ async function boxPlotFromGrid(engine, g, opts) {
   const o = { roles: [...new Set(series.map((s) => s.role))], proofMap, useFilter: opts.useFilter !== false,
     perSeries: opts.perSeries == null ? BOX_OUTLIERS_PER_SERIES : opts.perSeries, total: opts.total == null ? BOX_OUTLIERS_PER_CALL : opts.total };
   const statsSql = renderBoxPlot("box_plot_stats", engine, o), outSql = renderBoxPlot("box_plot_outliers", engine, o);
-  const db = await openCore(engine, points, samples);
+  const db = await openCore(engine, points, samples, { config: dbConfig });
   try {
     const stats = await db.query(statsSql), outs = await db.query(outSql);
     const own = new Map(series.map((s, i) => [`s${i}`, s]));
@@ -539,7 +544,7 @@ async function boxPlotFromGrid(engine, g, opts) {
  * Mechanical-cooling hours per SI OAT bin from an aligned grid, one proof column per equip (a one-tier ladder).
  * specs: [{ key, proof: colName, oat: colName }] -> Map(key -> [hours per bin, MECH_OAT_BIN_LABELS order]).
  */
-async function mechFromGrid(engine, g, specs) {
+async function mechFromGrid(engine, g, specs, dbConfig) {
   const points = [], samples = [], plan = { candidates: [], gates: [], oats: [] };
   const t = g.t;
   specs.forEach((s, i) => {
@@ -552,7 +557,7 @@ async function mechFromGrid(engine, g, specs) {
     plan.candidates.push([eq, 1, 0, `${eq}/p`, "on", null]);
     plan.oats.push([eq, `${eq}/o`]);
   });
-  const db = await openCore(engine, points, samples);
+  const db = await openCore(engine, points, samples, { config: dbConfig });
   try {
     const rows = await db.query(renderMechBins(dialectOf(engine), plan));
     const out = new Map(specs.map((s) => [s.key, MECH_OAT_BIN_LABELS.map(() => 0)]));
@@ -568,7 +573,7 @@ async function mechFromGrid(engine, g, specs) {
  * g = { t, cols: { outdoor_air_intake_temperature, return_air_temperature, mixed_air_temperature, fan, discharge_air_temperature, damper } }. Every value is computed by economizer_points.sql /
  * economizer_metrics.sql; discharge_air_temperature only passes through for display. Rows keep the view's shape.
  */
-async function econFromGrid(engine, g) {
+async function econFromGrid(engine, g, dbConfig) {
   const t = g.t, roleOf = { fan: "fan", outdoor_air_intake_temperature: "oat", return_air_temperature: "return_air_temperature", mixed_air_temperature: "mixed_air_temperature", damper: "damper_position" };
   const points = [], samples = [], roles = [];
   for (const [col, role] of Object.entries(roleOf)) {
@@ -582,7 +587,7 @@ async function econFromGrid(engine, g) {
     return { rows: [], summary: { n: 0, nIdent: 0, medianResid: null, maeResid: null } };
   }
   const eng = dialectOf(engine);
-  const db = await openCore(engine, points, samples);
+  const db = await openCore(engine, points, samples, { config: dbConfig });
   try {
     const discharge_air_temperature = new Map((g.cols.discharge_air_temperature || []).map((v, j) => [t[j], v]));
     const pts = await db.query(renderEconomizerPoints(eng, roles));
@@ -622,7 +627,7 @@ function webMaxAgeMs(t, bas, web) {
  * (bas_vs_web_points.sql) and their statistics (bas_vs_web_oat.sql). Returns { rows: [{t, bas, web, d}], band,
  * stats: { n, bias, mae, maxAbs, withinBand } }. maxAgeMs overrides the as-of limit (default webMaxAgeMs).
  */
-async function basFromGrid(engine, g, { bandC = BAS_WEB_BAND_C, maxAgeMs = null } = {}) {
+async function basFromGrid(engine, g, { bandC = BAS_WEB_BAND_C, maxAgeMs = null } = {}, dbConfig) {
   const t = g.t, empty = { rows: [], band: bandC, stats: { n: 0, bias: null, mae: null, maxAbs: null, withinBand: null } };
   const bas = g.cols.bas || [], web = g.cols.web || [];
   const samples = [];
@@ -633,7 +638,7 @@ async function basFromGrid(engine, g, { bandC = BAS_WEB_BAND_C, maxAgeMs = null 
   const eng = dialectOf(engine);
   const pairs = [["E", "bas", "web", Math.floor(maxAgeMs == null ? webMaxAgeMs(t, bas, web) : maxAgeMs)]];
   const db = await openCore(engine, [{ point_key: "bas", equipment_id: "E", role: "outdoor_air_intake_temperature" },
-    { point_key: "web", equipment_id: null, role: "weather_service_air_temperature" }], samples);
+    { point_key: "web", equipment_id: null, role: "weather_service_air_temperature" }], samples, { config: dbConfig });
   try {
     const rows = (await db.query(renderBasWebPoints(eng, pairs))).map((r) =>
       ({ t: Number(r.t), bas: Number(r.bas), web: Number(r.web), d: Number(r.d) }));

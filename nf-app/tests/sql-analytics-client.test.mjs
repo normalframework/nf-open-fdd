@@ -11,6 +11,22 @@ const require = createRequire(import.meta.url);
 const SA = require("../hooks/lib/sql-analytics.js");
 const wire = require("../static/sql-analytics-client.js");
 const hook = require("../hooks/analytics.js");
+// No thread pin (nf-open-fdd #22): a parallel AVG/SUM may differ in the last bits between two runs, so two answers from
+// the same SQL are compared with a relative tolerance (1e-9, the analytics tolerance of sql-analytics-run.test.mjs),
+// everything else (keys, Maps, strings, null, row counts) exactly.
+const REL = 1e-9;
+function sameWithin(a, b, path = "result") {
+  if (typeof a === "number" && typeof b === "number") {
+    assert.ok(a === b || Math.abs(a - b) <= REL * Math.max(Math.abs(a), Math.abs(b), 1), `${path}: ${a} != ${b}`);
+  } else if (a instanceof Map && b instanceof Map) {
+    assert.deepEqual([...a.keys()], [...b.keys()], `${path}: keys`);
+    for (const [k, v] of a) sameWithin(v, b.get(k), `${path}.${k}`);
+  } else if (a && b && typeof a === "object" && typeof b === "object") {
+    assert.equal(Array.isArray(a), Array.isArray(b), `${path}: kind`);
+    assert.deepEqual(Object.keys(a), Object.keys(b), `${path}: keys`);
+    for (const k of Object.keys(a)) sameWithin(a[k], b[k], `${path}.${k}`);
+  } else assert.deepStrictEqual(a, b, path);
+}
 const H = 3600000, T0 = Date.UTC(2026, 2, 2);   // a Monday
 
 function grid() {
@@ -52,20 +68,20 @@ test("runtime / mech / econ / bas through the hook equal the in-process SQL", as
   const direct = await SA.runtimeFromGrid("duckdb", g, rspecs);
   const remote = await viaHook.runtime(g, rspecs);
   assert.ok(remote instanceof Map && remote.get("AHU-1") instanceof Map);
-  assert.deepEqual(remote, direct);
+  sameWithin(remote, direct);
   assert.ok(direct.get("AHU-1").size === 2 && direct.get("AHU-1").get(T0).inHours > 0);
 
   const mspecs = [{ key: "CH-1", proof: "ch", oat: "outdoor_air_intake_temperature" }];
-  assert.deepEqual(await viaHook.mech(g, mspecs), await SA.mechFromGrid("duckdb", g, mspecs));
+  sameWithin(await viaHook.mech(g, mspecs), await SA.mechFromGrid("duckdb", g, mspecs));
 
   const eg = { t: g.t, cols: { fan: g.cols.fan, outdoor_air_intake_temperature: g.cols.outdoor_air_intake_temperature, return_air_temperature: g.cols.return_air_temperature, mixed_air_temperature: g.cols.mixed_air_temperature, damper: g.cols.damper, discharge_air_temperature: g.cols.discharge_air_temperature } };
   const econ = await viaHook.econ(eg);
-  assert.deepEqual(econ, await SA.econFromGrid("duckdb", eg));
+  sameWithin(econ, await SA.econFromGrid("duckdb", eg));
   assert.ok(econ.rows.length > 0 && econ.summary.n > 0);
 
   const bg = { t: g.t, cols: { bas: g.cols.bas, web: g.cols.web } };
   const bas = await viaHook.bas(bg);
-  assert.deepEqual(bas, await SA.basFromGrid("duckdb", bg));
+  sameWithin(bas, await SA.basFromGrid("duckdb", bg));
   assert.ok(Math.abs(bas.stats.bias - 0.7) < 0.5 && bas.rows.length === bas.stats.n);
 });
 
@@ -138,7 +154,7 @@ test("browser: the script defines ofddSqlAnalytics on the NF api, and leaves a h
   const r = await ctx.ofddSqlAnalytics.bas(bg);
   assert.equal(calls[0][0], "/api/v1/apps/open-fdd/hooks/analytics");
   assert.match(calls[1][0], /hooks\/analytics\/runs\?/);
-  assert.deepEqual(JSON.parse(JSON.stringify(r)), await SA.basFromGrid("duckdb", bg));
+  sameWithin(JSON.parse(JSON.stringify(r)), JSON.parse(JSON.stringify(await SA.basFromGrid("duckdb", bg))));
   const own = { mine: true };
   const ctx2 = vm.createContext({ api: async () => ({}), ofddSqlAnalytics: own });
   vm.runInContext(src, ctx2);
@@ -157,7 +173,7 @@ test("motor families through the hook equal the in-process SQL: status over comm
   ];
   const direct = await SA.motorFromGrid("duckdb", g, specs);
   const remote = await viaHook.motor(g, specs);
-  assert.deepEqual(remote, direct);
+  sameWithin(remote, direct);
   assert.deepEqual(direct.rows.map((r) => [r.equip, r.family, r.signal]), [["e0", "supply_fan", "supply_fan_operating_status"], ["e1", "chiller", "chiller_command"]]);
   assert.equal(direct.rows[0].hours, 12 * 9, "fan 06-18 on, nine days");
   assert.deepEqual(direct.skipped, [{ equip: "e1", family: "pump", nPoints: 2, reason: "ambiguous_binding" }]);
@@ -171,7 +187,7 @@ test("zone percentile band through the hook equals the in-process SQL: type-7 p1
   const opts = { bucketSeconds: 300 };
   const direct = await SA.zoneBandFromGrid("duckdb", g, opts);
   const remote = await viaHook.zoneBand(g, opts);
-  assert.deepEqual(remote, direct);
+  sameWithin(remote, direct);
   assert.deepEqual(direct.map((r) => r.n), [5, 4, 5, 5, 5], "a step without samples has no row");
   assert.equal(direct[1].p10, null);
   assert.deepEqual([direct[0].p10, direct[0].p50, direct[0].p90].map((x) => +x.toFixed(9)), [20.4, 22, 23.6], "h = (n - 1) p over 20..24");
@@ -191,7 +207,7 @@ test("box plots through the hook equal the in-process SQL: fan-running filter, t
   const opts = { series, proofs: [{ equip: "vav-a", col: "p0" }, { equip: "vav-c", col: "p0", assumed: true }], useFilter: true, perSeries: 2, total: 10 };
   const direct = await SA.boxPlotFromGrid("duckdb", g, opts);
   const remote = await viaHook.boxPlot(g, opts);
-  assert.deepEqual(remote, direct);
+  sameWithin(remote, direct);
   const by = Object.fromEntries(direct.series.map((r) => [r.key, r]));
   assert.deepEqual([by.a.filter_status, by.b.filter_status, by.c.filter_status], ["filtered", "no_run_proof_unfiltered", "assumed_single_ahu"]);
   assert.deepEqual([by.a.n_total, by.a.n, by.a.n_filtered_out], [40, 20, 20], "the 20 samples after the fan stopped are dropped");
