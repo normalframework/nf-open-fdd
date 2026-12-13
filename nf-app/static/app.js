@@ -663,8 +663,26 @@ const timescaleHistoryState = { disabled: false, reason: "" };
 // The history hook takes at most 200 uuids per run (hooks/lib/timescale.js MAX_UUIDS); a chart or export with more
 // points is sent in batches and the rows merged, instead of one refused run that silently drops the long-range fill.
 const TIMESCALE_HISTORY_BATCH = 200;
+const DUCKDB_HISTORY_REASON = "DuckDB backend: the Timescale history hook is not used";
+/**
+ * nf#28: true when the schema probe resolved the DuckDB backend (globalThis.ofddEngineReady, static/version.js). The
+ * history hook is Timescale-only, so on DuckDB it is never started (charts after a Fault detection run, export, "All").
+ * An unknown engine (no probe answer) keeps the old behavior: the hook itself answers "timescale not configured".
+ */
+async function timescaleHistoryIsOff() {
+  if (timescaleHistoryState.disabled) return true;
+  const ready = /** @type {any} */ (globalThis).ofddEngineReady;
+  let engine = "";
+  if (ready && typeof ready.then === "function") {
+    try { engine = String((await ready) || ""); } catch (e) { engine = ""; }
+  }
+  if (engine !== "duckdb") return false;
+  timescaleHistoryState.disabled = true;
+  timescaleHistoryState.reason = DUCKDB_HISTORY_REASON;
+  return true;
+}
 async function queryTimescaleHistory({ uuids, fromMs, toMs, bucket }) {
-  if (timescaleHistoryState.disabled) {
+  if (await timescaleHistoryIsOff()) {
     return { ok: true, skipped: true, reason: timescaleHistoryState.reason || "timescale unavailable" };
   }
   const cleanIds = [...new Set((uuids || []).map((u) => String(u || "").trim()).filter(Boolean))];
@@ -764,7 +782,7 @@ async function queryTimescaleHistoryBatch({ cleanIds, fromMs, toMs, bucket, olde
  * @param {string[]} uuids
  */
 async function queryTimescaleOldest(uuids) {
-  if (timescaleHistoryState.disabled) return { ok: false, skipped: true, reason: timescaleHistoryState.reason };
+  if (await timescaleHistoryIsOff()) return { ok: false, skipped: true, reason: timescaleHistoryState.reason };
   const cleanIds = [...new Set((uuids || []).filter((u) => typeof u === "string" && u))];
   /** @type {Record<string, string | null>} */
   const oldest = {};

@@ -109,6 +109,8 @@ test("empty timescale history: stale 'no input data in window (newest sample at 
   assert.match(s.failure, /no fresh results were written for any of 1 eligible equips/);
   assert.equal(s.source_freshness.newest_sample, new Date(NEWEST).toISOString());
   assert.equal(s.source_freshness.age_minutes, Math.round((NOW - NEWEST) / 60e3));
+  assert.equal(s.engine_build, "Timescale backend", "nf#33: the summary names the resolved engine");
+  assert.equal(s.engine_library, "pg");
   assert.equal(http.writes.data.length, 0, "nothing was written as a value");
   await assert.rejects(run(fakeHttp({ points: [FANC(), FANS(), OAT] }), engine({ kind: "timescale", rows: 0 }), config).hook(),
     (e) => /no fresh results/.test(e.message) && /no input data in window/.test(`${e.message} ${e.summary.skipped[0].detail}`)
@@ -222,4 +224,30 @@ test("#1673: bound sweep sensors with no sample in the window are SV-STALE, not 
   const stale = http.writes.points.filter((r) => r.layer === "model" && r.attrs.ruleRef === "SV-STALE");
   assert.ok(stale.length >= 1, "an SV-STALE result is published");
   assert.ok(stale.some((r) => r.attrs.fddStatus === "fault"), JSON.stringify(stale.map((r) => r.attrs)));
+});
+
+test("nf#32: a sample newer than the run start is 0 min ago, never negative", async () => {
+  assert.equal(hook.freshnessAgeMinutes(NOW, NOW + 11e3), 0);
+  assert.equal(hook.freshnessAgeMinutes(NOW, NOW + 5 * 60e3), 0);
+  assert.equal(hook.freshnessAgeMinutes(NOW, NOW - 4 * 60e3), 4);
+  assert.equal(hook.freshnessAgeMinutes(NOW, null), null);
+  // a run whose newest timescale sample landed 70 s after the run started (the issue's "-1 min ago")
+  const logs = [];
+  const s = await hook.runFdd({ sdk: { http: fakeHttp({ points: [FANC(), FANS(), OAT] }), logEvent: (m) => logs.push(m) },
+    config: { engine: "timescale", timescale: { host: "db" } }, pack: PACK, createEngine: engine({ kind: "timescale", rows: 288, newest: NOW + 70e3 }),
+    now: NOW, hasDuckdb: () => true });
+  assert.equal(s.source_freshness.newest_sample, new Date(NOW + 70e3).toISOString());
+  assert.equal(s.source_freshness.age_minutes, 0);
+  const line = logs.find((l) => l.startsWith("open-fdd run: engine timescale"));
+  assert.ok(line && !/-\d+ min ago/.test(line), line);
+});
+
+test("nf#32: freshness is measured at lookup time (the run's now plus the time the run took)", async () => {
+  let wall = 1000;
+  const clock = () => (wall += 5 * 60e3);   // each look at the clock is 5 minutes later
+  const s = await hook.runFdd({ sdk: { http: fakeHttp({ points: [FANC(), FANS(), OAT] }), logEvent() {} },
+    config: { engine: "timescale", timescale: { host: "db" } }, pack: PACK, createEngine: engine({ kind: "timescale", rows: 288, newest: NOW + 60e3 }),
+    now: NOW, hasDuckdb: () => true, clock });
+  // run start read the clock once, the freshness lookup once: 5 minutes later; the sample is 1 minute after now
+  assert.equal(s.source_freshness.age_minutes, 4);
 });

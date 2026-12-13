@@ -19,6 +19,23 @@ function readBuild() {
   return { id: "duckdb", label: LABELS.duckdb, library: "@duckdb/node-api", libraryVersion: "2.0.1-r.1" };
 }
 
+/** The npm package (and pinned version) each backend runs on (nf-app/package.json). */
+const LIBRARIES = Object.freeze({ duckdb: ["@duckdb/node-api", "2.0.1-r.1"], timescale: ["pg", "8.23.1"] });
+
+/**
+ * nf#33: the build record of the engine that actually runs (`id` = the resolved engine). The install recipe's own
+ * library and version are used when the recipe is that engine; otherwise the engine's pinned package. A Timescale site
+ * pushed from the source tree (the DuckDB recipe) so reports "Timescale backend" / "pg", not the DuckDB recipe.
+ * @param {string} id @returns {{ id: string, label: string, library: string, libraryVersion: string }}
+ */
+function engineRecord(id) {
+  const rec = record();
+  const want = id === "timescale" ? "timescale" : "duckdb";
+  if (rec.id === want) return rec;
+  const [library, libraryVersion] = LIBRARIES[want];
+  return { id: want, label: LABELS[want], library, libraryVersion };
+}
+
 function record() {
   const j = readBuild();
   return {
@@ -83,8 +100,10 @@ function describeLoad(hasDuckdb) {
 }
 
 /**
- * Status-API fields. `engine` and `engine_label` are the resolved backend (what the header shows).
- * `engine_build` stays the install recipe. A DuckDB package that does not load sets `engine_error`.
+ * Status-API fields. `engine`, `engine_label`, `engine_build` and `engine_library` all describe the resolved backend
+ * (what runs and what the header shows; nf#33: a Timescale install pushed from the source tree is "Timescale backend" /
+ * "pg", never the DuckDB recipe). `engine_recipe` is the install recipe id of static/engine-build.json, for diagnosis only.
+ * A DuckDB package that does not load sets `engine_error`.
  */
 function statusFields(load, config) {
   const rec = record();
@@ -94,17 +113,19 @@ function statusFields(load, config) {
     const probe = describeLoad(load);
     if (!probe.ok) engine_error = duckdbLoadError(probe.reason);
   }
+  const run = engineRecord(id);
   return {
     engine: id,
     engine_label: LABELS[id],
-    engine_build: rec.label,
-    engine_library: rec.library,
-    engine_library_version: rec.libraryVersion,
+    engine_build: run.label,
+    engine_library: run.library,
+    engine_library_version: run.libraryVersion,
+    engine_recipe: rec.id,
     engine_error,
   };
 }
 
 module.exports = {
-  LABELS, BUILD_FILE, readBuild, record, duckdbLoadError, retiredEngineError, duckdbLoadable, describeLoad,
+  LABELS, LIBRARIES, BUILD_FILE, readBuild, record, engineRecord, duckdbLoadError, retiredEngineError, duckdbLoadable, describeLoad,
   resolvedEngineId, statusFields,
 };

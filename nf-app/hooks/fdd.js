@@ -175,6 +175,16 @@ async function fetchHistory(http, uuids, fromMs, toMs, stepSec) {
 // ---- input freshness (#1550) ------------------------------------------------------------
 const tsMs = (ts) => { const t = Date.parse(String(ts).replace(/(\.\d{3})\d+/, '$1')); return Number.isFinite(t) ? t : null; };
 const isoOrNull = (ms) => (ms == null ? null : new Date(ms).toISOString());
+
+/**
+ * nf#32: minutes from `sampleMs` to `atMs` for the run log's freshness line, never negative (a sample that lands while
+ * the run is going is "0 min ago", not "-1 min ago"); null when there is no sample.
+ * @param {number} atMs @param {number | null | undefined} sampleMs @returns {number | null}
+ */
+function freshnessAgeMinutes(atMs, sampleMs) {
+  if (sampleMs == null || !Number.isFinite(sampleMs)) return null;
+  return Math.max(0, Math.round((atMs - sampleMs) / 60e3));
+}
 const maxOrNull = (list) => list.reduce((a, b) => (b == null ? a : a == null || b > a ? b : a), null);
 
 /** Newest `latest.ts` (ms) over toPoint() records (NF's own latest value of each point); null when none has one. */
@@ -1201,7 +1211,7 @@ function parquetDirOf(config) {
  *   duckdbMemoryLimit?: string, duckdbThreads?: number | string, parquetDir?: string, parquetRetentionDays?: number,
  *   schedule?: object | string }} FddConfig
  * @param {{ sdk: any, config?: FddConfig, createEngine?: Function, pack?: any, now?: number,
- *   hasDuckdb?: Function, buildId?: string }} args
+ *   hasDuckdb?: Function, buildId?: string, clock?: () => number }} args
  */
 async function runFdd(args) {
   const sdk = args.sdk;
@@ -1212,9 +1222,10 @@ async function runFdd(args) {
 
 /**
  * @param {{ sdk: any, config?: FddConfig, createEngine?: Function, pack?: any, now?: number,
- *   hasDuckdb?: Function, buildId?: string, timer: ReturnType<typeof createPhaseTimer> }} args
+ *   hasDuckdb?: Function, buildId?: string, timer: ReturnType<typeof createPhaseTimer>, clock?: () => number }} args
  */
-async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: packIn, now = Date.now(), hasDuckdb, buildId, timer }) {
+async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: packIn, now = Date.now(), hasDuckdb, buildId, timer, clock = Date.now }) {
+  const wallStart = clock();   // nf#32: freshness is measured when it is looked up (the run's now + the time the run took)
   const makeEngine = createEngine || require('./lib/engines.js').createEngine;
   // NF hands the app options over as ctx.config: strings for numbers and JSON (lib/settings.js converts them)
   const config = timer.run('config.parse', () => {
@@ -1253,7 +1264,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
   const modelProblem = modelProblemOf(model);
   const only = Array.isArray(config.equips) && config.equips.length ? new Set(config.equips) : null;
   const runIso = new Date(now).toISOString();
-  const built = engineBuild.record();
+  const built = engineBuild.engineRecord(kind);   // nf#33: the resolved engine's library (pg on Timescale), not the source recipe
   const summary = { ok: true, engine: kind, engine_configured: config.engine || 'auto', engine_note: engineNote,
     engine_build: built.label, engine_library: built.library, engine_library_version: built.libraryVersion,
     engine_error: null, equips: 0, rules: 0, errors: 0, written: 0, results: [],
@@ -1740,8 +1751,9 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
   summary.roles_skipped_by_unit_total = skippedRoleCount;
   const fresh = summary.source_freshness;
   fresh.newest_sample = isoOrNull(sourceNewest);
-  fresh.age_minutes = sourceNewest == null ? null : Math.round((now - sourceNewest) / 60e3);
-  fresh.nf_latest_age_minutes = fresh.nf_latest ? Math.round((now - Date.parse(fresh.nf_latest)) / 60e3) : null;
+  const lookupAt = now + Math.max(0, clock() - wallStart);   // the newest sample was read near the end of the run, not at now
+  fresh.age_minutes = freshnessAgeMinutes(lookupAt, sourceNewest);
+  fresh.nf_latest_age_minutes = fresh.nf_latest ? freshnessAgeMinutes(lookupAt, Date.parse(fresh.nf_latest)) : null;
   // eligible equips (had results, or have runnable rules) but not one output freshly assessed: this run did nothing useful
   if (!config.dryRun && summary.eligible > 0 && st.ok + st.fault === 0) {
     summary.failure = `no fresh results were written for any of ${summary.eligible} eligible equips`;
@@ -1902,4 +1914,4 @@ async function hook({ sdk, config, ...rest }) {
   }
   return summary;
 }
-module.exports = Object.assign(hook, { epochGrid, loadShared, applyOatPolicy, siteOccupancy, siteZoneFraction, siteZoneBandFor, ZONE_FRACTION_ROLE, runFdd, loadRoleLimitOverrides, modelProblemOf, loadModel, pickEngine, duckdbLoadable: engineBuild.duckdbLoadable, nameUuid, resultKey, resultUuid, sensorResultUuid, timelineUuid, timelineSamples, buildInput, buildSensorInput, siPlan, resultValue, noFanBinding, FAN_BINDING_REASON, equipmentResult, resultRecords, OFDD_RESULT_ATTRS, bacnetPlan, chunkBySize });
+module.exports = Object.assign(hook, { freshnessAgeMinutes, epochGrid, loadShared, applyOatPolicy, siteOccupancy, siteZoneFraction, siteZoneBandFor, ZONE_FRACTION_ROLE, runFdd, loadRoleLimitOverrides, modelProblemOf, loadModel, pickEngine, duckdbLoadable: engineBuild.duckdbLoadable, nameUuid, resultKey, resultUuid, sensorResultUuid, timelineUuid, timelineSamples, buildInput, buildSensorInput, siPlan, resultValue, noFanBinding, FAN_BINDING_REASON, equipmentResult, resultRecords, OFDD_RESULT_ATTRS, bacnetPlan, chunkBySize });

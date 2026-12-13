@@ -29,6 +29,16 @@
     h1.insertAdjacentElement("afterend", a);
   }
   const BACKEND_LABEL = { duckdb: "DuckDB backend", timescale: "Timescale backend" };
+  // nf#28: the backend the schema probe resolved, as a promise other scripts can await (globalThis.ofddEngineReady):
+  // "duckdb" | "timescale", or "" when the probe gave no engine (unknown: callers keep their old behavior). Set up when
+  // this script runs, so a caller that asks before the probe answers waits for it instead of guessing from the static
+  // badge (the source tree's index.html always says DuckDB).
+  let settleEngine = (/** @type {string} */ id) => { void id; };
+  const engineReady = new Promise((ok) => {
+    let done = false;
+    settleEngine = (id) => { if (!done) { done = true; ok(id === "duckdb" || id === "timescale" ? id : ""); } };
+  });
+  if (typeof globalThis !== "undefined") globalThis.ofddEngineReady = engineReady;
   function showEngineError(text) {
     const err = document.getElementById("err");
     if (!document.getElementById("engineBuild") || !text || !err) return;
@@ -77,6 +87,9 @@
     return found;
   }
   async function engineHealth() {
+    try { await probeEngine(); } finally { settleEngine(""); }   // no answer: unknown (never blocks a caller)
+  }
+  async function probeEngine() {
     if (!document.getElementById("engineBuild") || typeof api !== "function") return;
     const app = (location.pathname.match(/\/apps\/static\/([^/]+)/) || [])[1] || "open-fdd";
     try {
@@ -84,6 +97,7 @@
       const started = await api(`/api/v1/apps/${app}/hooks/schema`, {}, { method: "POST" });
       const first = payloadFrom(started);
       applyBackendLabel(first.id, first.label);
+      if (first.id) settleEngine(first.id);
       if (first.error) { showEngineError(first.error); return; }
       const pid = started && started.pid;
       if (!pid) return;
@@ -94,6 +108,7 @@
         const hit = ((runs && runs.runs) || []).find((r) => String(r.pid) === String(pid));
         const got = hit && payloadFromRun(hit);
         if (got && (got.id || got.label)) applyBackendLabel(got.id, got.label);
+        if (got && got.id) settleEngine(got.id);
         if (got && got.error) { showEngineError(got.error); return; }
         const state = String((hit && (hit.state || hit.status)) || "");
         if (hit && /SUCCESS|FAIL|ERROR|CANCEL/.test(state)) return;
