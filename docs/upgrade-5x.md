@@ -30,7 +30,16 @@ Push the new app version with `nf_app_sync.py install`. The first `fdd` run (or 
    `openfdd.retention_log`; otherwise the upgrade raises and leaves everything as it was;
 4. sets `schema_version` 4.
 
-`doctor` / the schema probe report `core_ok` (core tables and view present). Nothing needs to be done by hand.
+`doctor` / the schema probe report `core_ok` only when the core tables and view are present **and**
+`fdd.schema_meta.core_version` is at least what this release needs (`core_required`, 5 since 5.1.0). The two versions
+are tracked apart: `openfdd.config.schema_version` (install.sql) and `fdd.schema_meta.core_version` (core.sql). The
+first `fdd` run re-applies the idempotent install whenever either one is behind, so an install that is already at
+schema_version 6 but never got `fdd.schema_meta` (upgraded from 5.0.21 or 5.0.22) still gets the core_version 5
+migration (legacy role renames through `legacy_keys`, the one-time PERCENT scaling of saved tuning).
+
+If the hook's database role cannot run the upgrade, the `fdd` run fails with the remedy, and `schema` / `doctor` FAIL
+with `core_version N; this release requires 5`. Then run `core.sql`, `adapter_nf.sql`, `install.sql` as the
+installer role (the `psql` line above) and check `SELECT core_version FROM fdd.schema_meta;` returns 5.
 
 ## Rolling back
 

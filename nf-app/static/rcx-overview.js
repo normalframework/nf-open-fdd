@@ -355,9 +355,9 @@
     const best = new Map();
     for (const role of MOTOR_ROLES) {
       const def = catalog && catalog.roles && catalog.roles[role];
-      if (!def || !(def.equip_markers || []).every((k) => hasKindMarker(m, k)) || (def.equip_forbid || []).some((k) => hasKindMarker(m, k))) continue;
+      if (!def || !roleFitsEquip(def, m)) continue;   // the same equip gate as fdd.js roleScore (#31)
       for (const p of (eq.bound && eq.bound[role]) || []) {
-        const score = roleScore(p, role, def), cur = best.get(p.uuid);
+        const score = roleScore(p, role, def, m), cur = best.get(p.uuid);
         if (!cur || score > cur.score || (score === cur.score && def.markers.length > cur.n)) best.set(p.uuid, { p, role, score, n: def.markers.length });
       }
     }

@@ -198,10 +198,18 @@ async function createTimescale(pack, opts = {}) {
   const owned = !opts.client;
   try {
     // The v4 core tables (fdd.point / fdd.rule_result) must exist before any sync or result write.
+    // #30: schema_version (install.sql) and core_version (core.sql, fdd.schema_meta) are checked apart. An install already
+    // at schema_version 6 but on an older core (no fdd.schema_meta) re-runs the idempotent install so the core_version 5
+    // migration (legacy role renames, PERCENT tuning) is applied instead of silently skipped.
     const ver = await ts.schemaVersion(client);
-    if (ver < ts.SCHEMA_VERSION) {
+    const core = await ts.coreVersion(client);
+    if (ver < ts.SCHEMA_VERSION || core < ts.CORE_VERSION) {
       try { await ts.install(client); } catch (e) {
-        throw new Error(`openfdd schema upgrade not applied (${e.message}); run timescale/install.sql as the installer role`);
+        throw new Error(`openfdd schema upgrade not applied (${e.message}); run timescale/core.sql, adapter_nf.sql and install.sql as the installer role`);
+      }
+      const after = await ts.coreVersion(client);
+      if (after < ts.CORE_VERSION) {
+        throw new Error(`openfdd core schema still at core_version ${after} after the upgrade (this release needs ${ts.CORE_VERSION}); run timescale/core.sql as the installer role`);
       }
     }
   } catch (e) { if (owned) await client.end(); throw e; }

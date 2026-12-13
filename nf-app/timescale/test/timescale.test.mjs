@@ -1307,3 +1307,37 @@ test("upgrade v3 -> v4 rolls back cleanly on transaction abort (#1606)", { skip 
   assert.equal((await ts.install(db)).schemaVersion, ts.SCHEMA_VERSION);
   await db.query("DELETE FROM fdd.rule_result WHERE equipment_id = 'rb-eq'");
 });
+
+
+test("#30: a DB at schema_version 6 with no fdd.schema_meta and a legacy role row: the probe fails, the engine re-applies core.sql", { skip, timeout: 60000 }, async () => {
+  const schemaHook = require("../../hooks/schema.js");
+  const probe = () => schemaHook.handle({ sdk: { logEvent() {} }, config: { engine: "timescale" }, client: db, loadDuckdb: () => ({ ok: true, reason: "" }) });
+  await ts.install(db);
+  // the state a 5.0.21 / 5.0.22 install leaves: schema_version 6, core.sql from before core_version 5, a legacy role name
+  await db.query("DROP TABLE fdd.schema_meta");
+  await db.query("DELETE FROM fdd.point WHERE site_id = 'core30'");
+  await db.query("INSERT INTO fdd.point (site_id, point_key, equipment_id, role) VALUES ('core30', 'p-legacy', 'AHU-30', 'ahu_sat')");
+  assert.equal(await ts.schemaVersion(db), ts.SCHEMA_VERSION);
+  assert.equal(await ts.coreVersion(db), 0, "no fdd.schema_meta reads as core_version 0");
+  assert.equal(await ts.coreOk(db), true, "the core tables alone looked healthy before #30");
+
+  const before = await probe();
+  assert.equal(before.ok, false, "schema / doctor no longer report a silent core_ok");
+  assert.equal(before.core_ok, false);
+  assert.equal(before.core_version, 0);
+  assert.equal(before.core_required, ts.CORE_VERSION);
+  assert.match(before.error, /core\.sql/);
+  assert.equal(await ts.coreVersion(db), 0, "the probe is read only");
+
+  const eng = await createEngine({ kind: "timescale", pack, client: db });
+  assert.equal(eng.kind, "timescale");
+  assert.equal(await ts.coreVersion(db), ts.CORE_VERSION, "the first fdd run applied the core_version 5 migration");
+  const { rows } = await db.query("SELECT role FROM fdd.point WHERE site_id = 'core30' AND point_key = 'p-legacy'");
+  assert.equal(rows[0].role, "air_handling_unit_discharge_air_temperature", "the legacy role was renamed through legacy_keys");
+
+  const after = await probe();
+  assert.equal(after.ok, true);
+  assert.equal(after.core_ok, true);
+  assert.equal(after.core_version, ts.CORE_VERSION);
+  await db.query("DELETE FROM fdd.point WHERE site_id = 'core30'");
+});

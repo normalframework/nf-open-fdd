@@ -77,6 +77,22 @@ async function schemaVersion(client) {
   return rows.length ? Number(rows[0].value) || 0 : 0;
 }
 
+/**
+ * fdd.schema_meta core_version that timescale/core.sql of this release brings (5 = #1812 role renames through legacy_keys
+ * and the one-time PERCENT scaling of saved tuning). Tracked apart from SCHEMA_VERSION (openfdd.config, install.sql):
+ * an install already at schema_version 6 can still be on an older core, so both are checked (#30).
+ */
+const CORE_VERSION = 5;
+
+/** Installed fdd.schema_meta core_version, 0 when the table or its row is absent (core.sql older than core_version 5 never ran). */
+async function coreVersion(client) {
+  const have = await client.query("SELECT to_regclass('fdd.schema_meta') AS meta");
+  const row = have && have.rows && have.rows[0];
+  if (!row || !row.meta) return 0;
+  const { rows } = await client.query("SELECT core_version FROM fdd.schema_meta WHERE id = 1");
+  return rows && rows.length ? Number(rows[0].core_version) || 0 : 0;
+}
+
 /** Install order: the core tables first (the adapter's view joins fdd.point), then the NF adapter, then policy + migration. */
 const SQL_FILES = ["core.sql", "adapter_nf.sql", "install.sql"];
 
@@ -692,7 +708,7 @@ const appendRoleLimitRevision = (client, { siteId, scopeKey, parameters, created
 const roleLimitRevision = (client, siteId, scopeKey, revision) => ruleConfigRevision(client, siteId, LIMITS_RULE_ID, scopeKey, revision);
 
 module.exports = {
-  connect, install, coreOk, schemaVersion, requireConfig, SCHEMA_VERSION, SQL_FILES, pointRows, syncPoints, loadHistory, runRules, toResultRow, writeResults,
+  connect, install, coreOk, schemaVersion, coreVersion, requireConfig, SCHEMA_VERSION, CORE_VERSION, SQL_FILES, pointRows, syncPoints, loadHistory, runRules, toResultRow, writeResults,
   maybeEnforceCap, retentionPreview, historyRoute, oldestRoute, siFactors, newestSample,
   LIMITS_RULE_ID, activeRuleConfigs, ruleConfigHistory, appendRuleConfigRevision, ruleConfigRevision,
   activeRoleLimitOverrides, roleLimitHistory, appendRoleLimitRevision, roleLimitRevision,

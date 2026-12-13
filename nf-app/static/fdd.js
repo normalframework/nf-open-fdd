@@ -13,6 +13,30 @@ function hasKindMarker(markers, m) {
   return markers.has(m) || (m.includes("-") && m.split("-").every((x) => markers.has(x)));
 }
 
+/**
+ * Haystack 4 equip subtypes a catalog equip marker accepts (#31): a `vav` (or `cav`, `chilledBeam`) is an
+ * `airTerminalUnit`, and an `rtu`, `mau` or `doas` is an `ahu`. Sites tag the concrete kind, rarely the supertype.
+ * Twins: plot-spec.js, [pkg]/nf/model.py EQUIP_SUBTYPES.
+ */
+const EQUIP_SUBTYPES = { airTerminalUnit: ["vav", "cav", "chilledBeam"], ahu: ["rtu", "mau", "doas"] };
+
+/** True when an equip's markers carry catalog equip marker `m` itself, as a conjunct, or as one of its Haystack 4 subtypes. */
+/** @param {Set<string>} markers @param {string} m @returns {boolean} */
+function equipHasMarker(markers, m) {
+  return hasKindMarker(markers, m) || (EQUIP_SUBTYPES[m] || []).some((s) => hasKindMarker(markers, s));
+}
+
+/**
+ * True when a role may bind on an equip with these markers: every catalog `equip_markers` entry present and no
+ * `equip_forbid` entry present (#31). `null` markers (no owning equip known) apply no equip constraint.
+ * @param {any} def @param {Set<string> | null} equipMarkers @returns {boolean}
+ */
+function roleFitsEquip(def, equipMarkers) {
+  if (!equipMarkers || !def) return true;
+  return (def.equip_markers || []).every((/** @type {string} */ k) => equipHasMarker(equipMarkers, k))
+    && !(def.equip_forbid || []).some((/** @type {string} */ k) => equipHasMarker(equipMarkers, k));
+}
+
 /** Equipment kinds (ahu, vav, chiller, …) an equip record has, from its Haystack markers. */
 /** @param {NfRecord} equipRec @param {FddCatalog} catalog @returns {string[]} */
 function equipKinds(equipRec, catalog) {
@@ -24,10 +48,15 @@ function equipKinds(equipRec, catalog) {
 
 const isWebRole = (role, def) => role.startsWith("web_") || role.startsWith("weather_service_") || !!(def && def.binding_scope === "weather");
 
-/** How well point `p` fills role `role` (0 = not at all; higher = better). */
-function roleScore(p, role, def) {
+/**
+ * How well point `p` fills role `role` (0 = not at all; higher = better). `equipMarkers` = the owning equip's markers:
+ * the role's catalog equip_markers / equip_forbid must fit them (#31), so a VAV discharge temp fills
+ * terminal_unit_discharge_air_temperature and never the AHU-side discharge_air_temperature.
+ */
+function roleScore(p, role, def, equipMarkers = null) {
   // Weather-service points only fill weather roles; equipment sensors never do.
   if (isWebRole(role, def) !== has(p, "weather")) return 0;
+  if (!roleFitsEquip(def, equipMarkers)) return 0;
   const tags = p.tags || [];
   if ((def.forbid || []).some((m) => tags.includes(m))) return 0;
   if (p.cls && def.classes.includes(p.cls)) return 2;
@@ -47,13 +76,17 @@ const FDD_EXTRA_ROLES = {
   dx_cooling: { name: "dx-cooling", classes: [], markers: ["dx", "cool", "sensor"], scale: "boolean" },
 };
 
-/** Points (from `pool`) that fill each role, best match first (class before markers). */
-function bindRoles(roles, pool, catalog) {
+/**
+ * Points (from `pool`) that fill each role, best match first (class before markers). `equipRec` = the equip the roles
+ * are bound for: its markers gate each role's catalog equip_markers / equip_forbid (#31).
+ */
+function bindRoles(roles, pool, catalog, equipRec = null) {
   const out = {};
+  const equipMarkers = equipRec ? new Set(markersOf(equipRec)) : null;
   for (const role of roles) {
     const def = catalog.roles[role] || FDD_EXTRA_ROLES[role];
     out[role] = !def ? [] : pool
-      .map((p) => [roleScore(p, role, def), p])
+      .map((p) => [roleScore(p, role, def, equipMarkers), p])
       .filter(([s]) => s > 0)
       .sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name))
       .map(([, p]) => p);
@@ -86,7 +119,7 @@ function equipRules(equipRec, model, catalog) {
     if (!applies) continue;
     const required = [...new Set(rule.required_roles)];
     const optional = [...new Set(rule.optional_roles)].filter((r) => !required.includes(r));
-    const bound = bindRoles([...required, ...optional], pool, catalog);
+    const bound = bindRoles([...required, ...optional], pool, catalog, equipRec);
     const missing = required.filter((r) => !bound[r].length);
     // Rules with only optional roles (SV-* sensor checks) run on whichever inputs are bound;
     // with none bound (utility interval / monthly on a site without meters) they read other data.

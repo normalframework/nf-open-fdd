@@ -157,6 +157,24 @@ def has_kind_marker(markers: set[str], m: str) -> bool:
     return m in markers or ("-" in m and all(x in markers for x in m.split("-")))
 
 
+# Haystack 4 subtypes a catalog equip marker accepts (#31): vav / cav / chilledBeam are airTerminalUnit, rtu / mau /
+# doas are ahu. Twin of static/fdd.js EQUIP_SUBTYPES.
+EQUIP_SUBTYPES: dict[str, tuple[str, ...]] = {"airTerminalUnit": ("vav", "cav", "chilledBeam"), "ahu": ("rtu", "mau", "doas")}
+
+
+def equip_has_marker(markers: set[str], m: str) -> bool:
+    """Catalog equip marker ``m`` on an equip: the tag, its conjunct parts, or one of its Haystack 4 subtypes."""
+    return has_kind_marker(markers, m) or any(has_kind_marker(markers, s) for s in EQUIP_SUBTYPES.get(m, ()))
+
+
+def role_fits_equip(definition: Mapping, equip_markers: set[str] | None) -> bool:
+    """The role's catalog equip_markers all present and no equip_forbid present (None = no owning equip, no gate)."""
+    if equip_markers is None:
+        return True
+    return (all(equip_has_marker(equip_markers, k) for k in definition.get("equip_markers") or [])
+            and not any(equip_has_marker(equip_markers, k) for k in definition.get("equip_forbid") or []))
+
+
 def equip_kinds(equip: Mapping[str, Any], catalog: Mapping | None = None) -> list[str]:
     cat = catalog or load_catalog()
     ms = set(markers_of(equip))
@@ -170,9 +188,12 @@ def _is_web(role: str, definition: Mapping | None = None) -> bool:
     return role.startswith("web_") or role.startswith("weather_service_")
 
 
-def role_score(p: Point, role: str, definition: Mapping) -> int:
-    """How well ``p`` fills ``role`` (0 = not at all): class match 2, all markers 1."""
+def role_score(p: Point, role: str, definition: Mapping, equip_markers: set[str] | None = None) -> int:
+    """How well ``p`` fills ``role`` (0 = not at all): class match 2, all markers 1. ``equip_markers`` = the owning
+    equip's markers, gated by the role's equip_markers / equip_forbid (#31)."""
     if _is_web(role, definition) != p.has("weather"):
+        return 0
+    if not role_fits_equip(definition, equip_markers):
         return 0
     forbid = definition.get("forbid") or []
     if forbid and any(tag in p.tags for tag in forbid):
@@ -183,13 +204,16 @@ def role_score(p: Point, role: str, definition: Mapping) -> int:
     return 1 if marks and all(m in p.tags for m in marks) else 0
 
 
-def bind_roles(roles: Iterable[str], pool: list[Point], catalog: Mapping | None = None) -> dict[str, list[Point]]:
-    """Points of ``pool`` that fill each role, best first (class before markers, then by name)."""
+def bind_roles(roles: Iterable[str], pool: list[Point], catalog: Mapping | None = None,
+               equip: Mapping[str, Any] | None = None) -> dict[str, list[Point]]:
+    """Points of ``pool`` that fill each role, best first (class before markers, then by name). ``equip`` = the owning
+    equip record; its markers gate each role's equip_markers / equip_forbid (#31)."""
     cat = catalog or load_catalog()
+    em = set(markers_of(equip)) if equip is not None else None
     out: dict[str, list[Point]] = {}
     for role in roles:
         d = cat["roles"].get(role)
-        scored = [] if not d else [(role_score(p, role, d), p) for p in pool]
+        scored = [] if not d else [(role_score(p, role, d, em), p) for p in pool]
         out[role] = [p for s, p in sorted(((s, p) for s, p in scored if s > 0),
                                           key=lambda sp: (-sp[0], sp[1].name))]
     return out
@@ -253,7 +277,7 @@ def bind_equipment(model: Model, roles: Iterable[str] | None = None, site: str |
             continue
         kinds = equip_kinds(e, cat)
         candidate_roles = want_roles or roles_for_kinds(kinds, cat)
-        bound = bind_roles(candidate_roles, equip_pool(e, model), cat)
+        bound = bind_roles(candidate_roles, equip_pool(e, model), cat, e)
         out.append(EquipBinding(e_site, id_of(e), a.get("dis") or e.get("name") or id_of(e), kinds, e,
                                 {r: pts for r, pts in bound.items() if pts}))
     return out

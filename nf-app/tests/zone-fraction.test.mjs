@@ -281,6 +281,8 @@ function scriptedClient(script = {}) {
     log.push({ sql: s, params });
     if (s.includes("to_regclass('openfdd.config')")) return { rows: [{ r: "openfdd.config" }] };
     if (s.includes("FROM openfdd.config WHERE key = 'schema_version'")) return { rows: [{ value: ts.SCHEMA_VERSION }] };
+    if (s.includes("to_regclass('fdd.schema_meta')")) return { rows: [{ meta: "fdd.schema_meta" }] };
+    if (s.includes("FROM fdd.schema_meta")) return { rows: [{ core_version: ts.CORE_VERSION }] };
     for (const [needle, res] of Object.entries(script)) if (s.includes(needle)) return typeof res === "function" ? res(params) : res;
     return { rows: [], rowCount: 0 };
   } };

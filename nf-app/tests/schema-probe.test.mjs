@@ -13,8 +13,11 @@ const loaded = () => ({ ok: true, reason: "" });
 const handle = (opts) => schema.handle({ loadDuckdb: loaded, ...opts });
 const fields = (config) => eb.statusFields(loaded, config);
 
-/** A pg-client stand-in that records every statement. `version` = the stored schema_version (null = no table). */
-function fakeClient(version, failWith, core = true) {
+/**
+ * A pg-client stand-in that records every statement. `version` = the stored schema_version (null = no table);
+ * `coreVer` = fdd.schema_meta core_version (null = no fdd.schema_meta table, #30).
+ */
+function fakeClient(version, failWith, core = true, coreVer = ts.CORE_VERSION) {
   const sql = [];
   return {
     sql,
@@ -22,6 +25,8 @@ function fakeClient(version, failWith, core = true) {
       sql.push(String(text).trim());
       if (failWith && /to_regclass/.test(text)) throw new Error(failWith);
       if (/AS ok/.test(text)) return { rows: [{ ok: core }] };
+      if (/to_regclass\('fdd\.schema_meta'\)/.test(text)) return { rows: [{ meta: coreVer === null ? null : "fdd.schema_meta" }] };
+      if (/FROM fdd\.schema_meta/.test(text)) return { rows: coreVer === null ? [] : [{ core_version: coreVer }] };
       if (/to_regclass/.test(text)) return { rows: [{ r: version === null ? null : "openfdd.config" }] };
       if (/schema_version/.test(text)) return { rows: version === null ? [] : [{ value: version }] };
       return { rows: [] };
@@ -34,7 +39,7 @@ const cfg = { engine: "timescale", timescale: JSON.stringify({ host: "db.interna
 test("current schema: ok true with installed, required and core_ok only", async () => {
   const s = sdk(), client = fakeClient(ts.SCHEMA_VERSION);
   const r = await handle({ sdk: s, config: cfg, client });
-  assert.deepEqual(r, { ok: true, installed: ts.SCHEMA_VERSION, required: ts.SCHEMA_VERSION, core_ok: true, ...fields(cfg) });
+  assert.deepEqual(r, { ok: true, installed: ts.SCHEMA_VERSION, required: ts.SCHEMA_VERSION, core_ok: true, core_version: ts.CORE_VERSION, core_required: ts.CORE_VERSION, ...fields(cfg) });
   assert.equal(r.engine, "timescale");
   assert.equal(r.engine_label, "Timescale backend");
   assert.equal(r.engine_build, "DuckDB backend");
@@ -45,14 +50,14 @@ test("current schema: ok true with installed, required and core_ok only", async 
 
 test("schema behind or absent: ok false, installed is the stored version (0 when absent)", async () => {
   assert.deepEqual(await handle({ sdk: sdk(), config: cfg, client: fakeClient(2) }),
-    { ok: false, installed: 2, required: ts.SCHEMA_VERSION, core_ok: false, ...fields(cfg) });
+    { ok: false, installed: 2, required: ts.SCHEMA_VERSION, core_ok: false, core_version: ts.CORE_VERSION, core_required: ts.CORE_VERSION, ...fields(cfg) });
   assert.deepEqual(await handle({ sdk: sdk(), config: cfg, client: fakeClient(null) }),
-    { ok: false, installed: 0, required: ts.SCHEMA_VERSION, core_ok: false, ...fields(cfg) });
+    { ok: false, installed: 0, required: ts.SCHEMA_VERSION, core_ok: false, core_version: ts.CORE_VERSION, core_required: ts.CORE_VERSION, ...fields(cfg) });
 });
 
 test("current version but the core tables / input view are missing: not ok, core_ok false", async () => {
   assert.deepEqual(await handle({ sdk: sdk(), config: cfg, client: fakeClient(ts.SCHEMA_VERSION, null, false) }),
-    { ok: false, installed: ts.SCHEMA_VERSION, required: ts.SCHEMA_VERSION, core_ok: false, ...fields(cfg) });
+    { ok: false, installed: ts.SCHEMA_VERSION, required: ts.SCHEMA_VERSION, core_ok: false, core_version: ts.CORE_VERSION, core_required: ts.CORE_VERSION, ...fields(cfg) });
 });
 
 test("Timescale not selected: a clean skip, no connection attempted", async () => {
@@ -90,7 +95,7 @@ test("a database error is redacted in the answer and the log; the transaction is
   assert.ok(!all.includes("s3cret-pw"), "password never leaves the hook");
   assert.ok(!all.includes("db.internal"), "host never leaves the hook");
   assert.deepEqual(Object.keys(await handle({ sdk: sdk(), config: cfg, client: fakeClient(3) })).sort(),
-    ["core_ok", "engine", "engine_build", "engine_error", "engine_label", "engine_library", "engine_library_version", "installed", "ok", "required"]);
+    ["core_ok", "core_required", "core_version", "engine", "engine_build", "engine_error", "engine_label", "engine_library", "engine_library_version", "installed", "ok", "required"]);
 });
 
 test("an unparsable option is reported without echoing it", async () => {
@@ -105,4 +110,24 @@ test("a postgres:// option: host, user and database from the URL are redacted fr
   assert.equal(r.ok, false);
   const all = JSON.stringify(r) + s.logs.join("\n");
   for (const v of ["db.internal", "fdduser", "fdddb", "s3cret-pw"]) assert.ok(!all.includes(v), `${v} never leaves the hook`);
+});
+
+test("#30: schema_version 6 but no fdd.schema_meta (core.sql core_version 5 never ran): not ok, core_ok false, remedy named", async () => {
+  const s = sdk(), client = fakeClient(ts.SCHEMA_VERSION, null, true, null);
+  const r = await handle({ sdk: s, config: cfg, client });
+  assert.equal(r.ok, false);
+  assert.equal(r.installed, ts.SCHEMA_VERSION);
+  assert.equal(r.core_ok, false);
+  assert.equal(r.core_version, 0);
+  assert.equal(r.core_required, ts.CORE_VERSION);
+  assert.match(r.error, /core_version 0/);
+  assert.match(r.error, /core\.sql/);
+  assert.equal(client.sql.at(-1), "ROLLBACK");
+  assert.ok(client.sql.every((q) => !/^(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)/i.test(q)), "only reads");
+});
+
+test("#30: fdd.schema_meta at an older core_version: not ok", async () => {
+  const r = await handle({ sdk: sdk(), config: cfg, client: fakeClient(ts.SCHEMA_VERSION, null, true, 4) });
+  assert.equal(r.ok, false); assert.equal(r.core_ok, false); assert.equal(r.core_version, 4);
+  assert.match(r.error, /core_version 4 .*this release requires 5/);
 });
