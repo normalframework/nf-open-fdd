@@ -10,7 +10,8 @@
 // the app's own option, so the check happens there and only four fields leave NF.
 //
 // READ ONLY, enforced by the database: BEGIN TRANSACTION READ ONLY ... ROLLBACK. It never installs or upgrades a schema.
-// It returns { ok, installed, required, core_ok } (core_ok = fdd.point, fdd.rule_result, fdd.rule_config and fdd.input_sample exist) (or { ok: true, skipped, reason } when Timescale is not selected) and never a
+// It returns { ok, installed, required, core_ok, core_version, core_required } (core_ok = fdd.point, fdd.rule_result,
+// fdd.rule_config and fdd.input_sample exist AND fdd.schema_meta core_version >= core_required, #30) (or { ok: true, skipped, reason } when Timescale is not selected) and never a
 // host, user, password or connection string; a failure carries the error text with the connection redacted.
 const settings = require('./lib/settings.js');
 const ts = require('./lib/timescale.js');
@@ -48,12 +49,21 @@ async function handle({ sdk, config: rawConfig = {}, client: given, loadDuckdb }
     if (!client) client = await ts.connect(conn);
     await client.query('BEGIN TRANSACTION READ ONLY');
     let installed;
+    let coreVersion = 0;
     let coreOk = false;
     try {
       installed = await ts.schemaVersion(client);
-      coreOk = installed >= ts.SCHEMA_VERSION && await ts.coreOk(client);
+      coreVersion = await ts.coreVersion(client);
+      coreOk = installed >= ts.SCHEMA_VERSION && coreVersion >= ts.CORE_VERSION && await ts.coreOk(client);
     } finally { await client.query('ROLLBACK'); }
-    return done({ ok: installed >= ts.SCHEMA_VERSION && coreOk, installed, required: ts.SCHEMA_VERSION, core_ok: coreOk });
+    /** @type {any} */
+    const out = { ok: installed >= ts.SCHEMA_VERSION && coreOk, installed, required: ts.SCHEMA_VERSION, core_ok: coreOk,
+      core_version: coreVersion, core_required: ts.CORE_VERSION };
+    if (coreVersion < ts.CORE_VERSION) {
+      out.error = `fdd.schema_meta core_version ${coreVersion} (0 = table missing); this release requires ${ts.CORE_VERSION}. `
+        + 'Run timescale/core.sql, adapter_nf.sql and install.sql as the installer role (or one fdd run with installer-role credentials)';
+    }
+    return done(out);
   } catch (e) {
     let text = settings.redact((e && e.message) || e, conn);
     for (const v of endpointParts(conn)) {     // a driver error may name the endpoint

@@ -1989,8 +1989,17 @@ def probe_verdict(got: dict) -> tuple[str, str]:
         # the hook could not read the schema (error text is already redacted inside NF)
         return "FAIL", f"the NF-side schema probe could not read the Timescale schema: {str(got.get('error') or 'unknown error')[:200]}"
     installed = got.get("installed")
-    if got.get("ok") is True:
-        return "PASS", f"Timescale schema version {installed} (read by the NF-side probe)"
+    core_required = got.get("core_required")
+    core_version = got.get("core_version")
+    core_behind = isinstance(core_required, int) and isinstance(core_version, int) and core_version < core_required
+    if got.get("ok") is True and not core_behind:
+        core = f", core_version {core_version}" if isinstance(core_version, int) else ""
+        return "PASS", f"Timescale schema version {installed}{core} (read by the NF-side probe)"
+    if core_behind and isinstance(installed, int) and isinstance(required, int) and installed >= required:
+        # #30: schema_version is current but core.sql's migration (fdd.schema_meta core_version) never ran
+        return "FAIL", (f"Timescale schema version {installed} is current, but fdd.schema_meta core_version is "
+                        f"{core_version} (0 = table missing); this release requires {core_required}. Run "
+                        "nf-app/timescale/core.sql, adapter_nf.sql and install.sql as installer/owner")
     return "FAIL", (f"Timescale schema version {installed}; this release requires {required}. "
                     "Run nf-app/timescale/install.sql as installer/owner")
 
