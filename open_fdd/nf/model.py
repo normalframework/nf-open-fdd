@@ -88,6 +88,7 @@ class Point:
     cls: str
     latest: dict | None
     rec: dict = field(repr=False, default_factory=dict)
+    equip_refs: list[str] = field(default_factory=list)
 
     def has(self, *markers: str) -> bool:
         return all(m in self.tags for m in markers)
@@ -112,6 +113,13 @@ def markers_of(rec: Mapping[str, Any]) -> list[str]:
 def to_point(rec: Mapping[str, Any]) -> Point:
     a = rec.get("attrs") or {}
     tags = markers_of(rec)
+    raw_refs = rec.get("_openfddEquipRefs")
+    if isinstance(raw_refs, list) and raw_refs:
+        equip_refs = [str(x) for x in raw_refs if str(x)]
+    elif a.get("equipRef"):
+        equip_refs = [str(a.get("equipRef"))]
+    else:
+        equip_refs = []
     return Point(
         uuid=rec.get("uuid", ""),
         name=" ".join(t for t in tags if t not in GENERIC and t != "sensor") or rec.get("name", ""),
@@ -119,13 +127,14 @@ def to_point(rec: Mapping[str, Any]) -> Point:
         tags=tags,
         unit=a.get("unit", ""),
         kind=a.get("kind") or "Number",
-        equip_ref=a.get("equipRef", ""),
+        equip_ref=a.get("equipRef") or (equip_refs[0] if equip_refs else ""),
         site_ref=a.get("siteRef", ""),
         weather_ref=a.get("weatherStationRef", ""),
         device_ref=a.get("deviceRef", ""),
         cls=a.get("class", ""),
         latest=rec.get("latestValue"),
         rec=dict(rec),
+        equip_refs=equip_refs,
     )
 
 
@@ -224,8 +233,15 @@ def equip_pool(equip: Mapping[str, Any], model: Model) -> list[Point]:
     only unique within a site)."""
     eid = id_of(equip)
     site = (equip.get("attrs") or {}).get("siteRef", "")
+
+    def serves(p: Point) -> bool:
+        refs = p.equip_refs or []
+        if len(refs) > 1:
+            return eid in refs
+        return p.equip_ref == eid
+
     return [p for p in model.points
-            if p.has("point") and (not site or p.site_ref == site) and (p.equip_ref == eid or p.has("weather"))]
+            if p.has("point") and (not site or p.site_ref == site) and (serves(p) or p.has("weather"))]
 
 
 def roles_for_kinds(kinds: Iterable[str], catalog: Mapping | None = None) -> list[str]:

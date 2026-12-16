@@ -78,6 +78,30 @@ test("pager: pageOffset advances by the records received, pageSize is sent, the 
   assert.ok(log.every((b) => !("pageToken" in b)));
 });
 
+test("pager: duplicate point uuids with different equipRef merge instead of being dropped (#1949)", async () => {
+  const shared = "00000000-0000-4000-8000-0000000a0101";
+  const dup = (equipRef) => ({
+    uuid: shared, name: shared, layer: "default", pointType: "POINT",
+    attrs: { siteRef: "site-a", equipRef, markers: "point,sensor,outside,air,temp", dis: `OAT ${equipRef}` },
+  });
+  const all = await paging.queryPoints(httpOf(offsetServer([dup("AHU-1"), dup("AHU-2"), rec("wx")])), { layer: "default" });
+  assert.equal(all.length, 2, "one merged OAT row plus the weather point");
+  const oat = all.find((r) => r.uuid === shared);
+  assert.deepEqual(oat._openfddEquipRefs, ["AHU-1", "AHU-2"]);
+});
+
+test("pager: redundant same-equipRef duplicate does not fake a complete read (#1949)", async () => {
+  const shared = "00000000-0000-4000-8000-0000000a0101";
+  const dup = (equipRef) => ({
+    uuid: shared, name: shared, layer: "default", pointType: "POINT",
+    attrs: { siteRef: "site-a", equipRef, markers: "point,sensor,outside,air,temp", dis: `OAT ${equipRef}` },
+  });
+  await assert.rejects(
+    paging.queryPoints(httpOf(offsetServer([dup("AHU-1"), dup("AHU-2"), dup("AHU-2"), rec("wx")])), { layer: "default" }),
+    /pages overlapped/,
+  );
+});
+
 test("pager: a server that caps pageSize below the request is still read to totalCount", async () => {
   const log = [];
   const all = await paging.queryPoints(httpOf(offsetServer(MODEL_994, { maxSize: 100, log })), { layer: "model" });

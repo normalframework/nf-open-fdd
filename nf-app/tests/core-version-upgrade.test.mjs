@@ -17,12 +17,14 @@ function client({ schema = ts.SCHEMA_VERSION, core = null, installsTo = ts.CORE_
   return { state, log, async query(sql) {
     const s = String(sql);
     log.push(s);
-    if (s.includes("to_regclass('openfdd.config')")) return { rows: [{ r: "openfdd.config" }] };
-    if (s.includes("FROM openfdd.config WHERE key = 'schema_version'")) return { rows: [{ value: state.schema }] };
-    if (s.includes("CREATE TABLE IF NOT EXISTS fdd.schema_meta")) {   // core.sql (checked first: it also reads fdd.schema_meta)
+    // core.sql (5.1.1) also mentions openfdd.config and fdd.schema_meta inside the migration. The install file is the
+    // whole script; the probes are short. Match the install before those substrings or the file is mistaken for a probe.
+    if (s.includes("CREATE TABLE IF NOT EXISTS fdd.schema_meta")) {
       if (installFails) throw new Error(installFails);
       state.installs += 1; state.core = installsTo; return { rows: [] };
     }
+    if (s.includes("to_regclass('openfdd.config')")) return { rows: [{ r: "openfdd.config" }] };
+    if (s.includes("FROM openfdd.config WHERE key = 'schema_version'")) return { rows: [{ value: state.schema }] };
     if (s.includes("to_regclass('fdd.schema_meta')")) return { rows: [{ meta: state.core === null ? null : "fdd.schema_meta" }] };
     if (s.includes("FROM fdd.schema_meta")) return { rows: state.core === null ? [] : [{ core_version: state.core }] };
     if (s.includes("SELECT key, value FROM openfdd.config WHERE key IN")) return { rows: [{ key: "schema_version", value: state.schema }] };
@@ -35,7 +37,9 @@ test("ts.CORE_VERSION is the core_version core.sql brings", async () => {
   const { readFileSync } = await import("node:fs");
   const sql = readFileSync(new URL("../timescale/core.sql", import.meta.url), "utf8");
   assert.match(sql, new RegExp(`core_version ${ts.CORE_VERSION}\\b`));
-  assert.match(sql, new RegExp(`SET core_version = ${ts.CORE_VERSION} WHERE id = 1`));
+  // 5.1.1 stamps core_version 5 with INSERT ... ON CONFLICT. A modern database is not rescaled again.
+  assert.match(sql, new RegExp(`INSERT INTO fdd\\.schema_meta \\(id, core_version\\) VALUES \\(1, ${ts.CORE_VERSION}\\)`));
+  assert.match(sql, /ON CONFLICT \(id\) DO UPDATE SET core_version = EXCLUDED\.core_version/);
 });
 
 test("coreVersion: 0 when fdd.schema_meta is missing, else the stored core_version", async () => {

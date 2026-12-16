@@ -112,6 +112,7 @@ const TABLE_INPUT_KEY = {
   utility_monthly: "utilityMonthly",
   sensor_history: "sensorHistory",
   sweep_series: "sweepSeries",   // #1673: expected sweep series + requested window (SV-STALE)
+  input_point: "inputPoint",     // site-wide role -> point bindings (shared OAT, #1949)
 };
 // Which input key feeds a contract column (timestamp_utc is fed from `ts`, epoch ms).
 const inputKey = (col) => (col === "timestamp_utc" ? "ts" : col);
@@ -293,6 +294,11 @@ async function createTimescale(pack, opts = {}) {
       const res = await client.query(rule.timeline_sql);
       const numeric = new Set(res.fields.filter((f) => NUMERIC_OIDS.has(f.dataTypeID)).map((f) => f.name));
       return res.rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, numeric.has(k) && v != null ? Number(v) : v])));
+    },
+    /** One statement on this session (fault correlation temp tables and the correlation SELECT). */
+    async exec(sql) {
+      const res = await client.query(sql);
+      return res.rows || [];
     },
     /** Newest sample (epoch ms | null) of these points in the source table, any age (read-only). */
     newestSample: (uuids) => ts.newestSample(client, uuids),
@@ -535,6 +541,12 @@ async function createDuckDb(pack, opts = {}) {
           app.flushSync();
         } finally { app.closeSync(); }
       }
+      // In-memory loads only. The Parquet window already collapses duplicate timestamps per equipment.
+      const { replaceHistoryDedup } = require("./history-dedup.js");
+      await replaceHistoryDedup(conn, cols, {
+        run: (sql) => conn.run(sql),
+        hasSensor: Boolean((input[TABLE_INPUT_KEY.sensor_history] || []).length),
+      });
       loaded = true;
     },
     /** sql: optional { sql, timeline_sql } re-rendered with tuning overrides (#1589); default the pack's. */
@@ -543,6 +555,10 @@ async function createDuckDb(pack, opts = {}) {
       const rule = pack.rules[ruleId] ? ruleOf(ruleId, sql) : null;
       if (!rule || !rule.timeline_sql) return [];
       return runSql(ruleId, rule.timeline_sql, "timeline");
+    },
+    /** One statement on this connection. Does not require load(); fault correlation uses temp tables. */
+    async exec(sql) {
+      return duckRows(await conn.runAndReadAll(sql));
     },
     /**
      * sql/analytics/zone_satisfied_fraction.sql on this connection: samples = [{ zone_key, ts_ms, value }] (degC, finite),

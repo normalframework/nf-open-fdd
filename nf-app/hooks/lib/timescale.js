@@ -233,7 +233,7 @@ async function syncPoints(client, { siteId = "", equipId, rows }) {
  * Returns counts of wide history rows and long sensor rows, plus wide roles and SI units.
  */
 async function loadHistory(client, { pack, equipId, siteId = "", roleToUuid, unitsByUuid = {}, fractionRoles = [], booleanRoles = [],
-  percentRoles = [], raisedRoles = [], sensorSeries = [], from, to, stepSec }) {
+  percentRoles = [], raisedRoles = [], sensorSeries = [], inputPoint = [], from, to, stepSec }) {
   if (!pack || !pack.contract) throw new Error("loadHistory: pack is required");
   const step = Number(stepSec || pack.poll_seconds);
   if (!(step > 0)) throw new Error("loadHistory: stepSec must be > 0");
@@ -313,6 +313,16 @@ async function loadHistory(client, { pack, equipId, siteId = "", roleToUuid, uni
       `INSERT INTO pg_temp.weather (timestamp_utc, ${wcols.map(quoteId).join(", ")})
        SELECT timestamp_utc, ${wcols.map(quoteId).join(", ")} FROM pg_temp.history
        WHERE ${wcols.map((n) => `${quoteId(n)} IS NOT NULL`).join(" OR ")}`);
+  }
+  // Site-wide role bindings (shared outdoor-air). History stays one equipment; the flag comes from this table (#1949).
+  const pointRowsIn = Array.isArray(inputPoint) ? inputPoint : [];
+  if (pointRowsIn.length && pack.contract.input_point) {
+    await client.query(
+      `INSERT INTO pg_temp.input_point (equipment_id, role, point_id)
+       SELECT b.equipment_id, b.role, b.point_id
+       FROM jsonb_to_recordset($1::jsonb) AS b(equipment_id text, role text, point_id text)`,
+      [JSON.stringify(pointRowsIn.map((r) => ({ equipment_id: r.equipment_id, role: r.role, point_id: r.point_id })))],
+    );
   }
   // Autovacuum never analyzes temp tables: without statistics the planner guesses row counts and can pick nested-loop
   // joins for the rules' window / as-of CTEs (minutes instead of seconds on a week of 5-min data). Analyze what we loaded.

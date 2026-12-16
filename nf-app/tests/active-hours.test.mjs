@@ -41,9 +41,14 @@ async function run(kind, ruleId, proofOn) {
 
 test("every run-proof gated rule outputs active_hours; ungated rules do not", { skip: coreSkip }, () => {
   const catalog = JSON.parse(readFileSync(coreUrl("sql/fdd/tuning_catalog.json"), "utf8")).rules;
+  // 5.1.1 moves the gate into {{> fragment}} includes. Expand one level, then the shipped column list must match
+  // a source that actually selects active_hours.
+  const expand = (file) => readFileSync(coreUrl(`sql/fdd/postgres/rules/${file}`), "utf8").replace(/\{\{>\s*([a-z0-9_]+)\s*\}\}/g, (_, name) => {
+    try { return readFileSync(coreUrl(`sql/fdd/postgres/fragments/${name}.sql`), "utf8"); } catch { return ""; }
+  });
   for (const r of catalog) {
     const cols = PACKS.duckdb.rules[r.rule_id].output_columns;
-    const gatedSql = /COALESCE\(operating_status, 0\) <= 0\.05/.test(readFileSync(coreUrl(`sql/fdd/postgres/rules/${r.sql_file}`), "utf8"));
+    const gatedSql = /\bAS active_hours\b/.test(expand(r.sql_file));
     assert.equal(cols.includes("active_hours"), gatedSql, r.rule_id);
   }
 });

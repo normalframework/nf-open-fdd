@@ -37,6 +37,12 @@ first `fdd` run re-applies the idempotent install whenever either one is behind,
 schema_version 6 but never got `fdd.schema_meta` (upgraded from 5.0.21 or 5.0.22) still gets the core_version 5
 migration (legacy role renames through `legacy_keys`, the one-time PERCENT scaling of saved tuning).
 
+Core 5.1.1 keeps `core_version` at 5. `timescale/core.sql` stamps it with
+`INSERT INTO fdd.schema_meta (id, core_version) VALUES (1, 5) ON CONFLICT ...`.
+A database that is already modern is not rescaled again. A mix of legacy and modern rows is refused
+(`fdd.core_migration_status()`); repair the rows, or set `core_version` to 5 when the stored values are
+already percent, then re-apply `core.sql`.
+
 If the hook's database role cannot run the upgrade, the `fdd` run fails with the remedy, and `schema` / `doctor` FAIL
 with `core_version N; this release requires 5`. Then run `core.sql`, `adapter_nf.sql`, `install.sql` as the
 installer role (the `psql` line above) and check `SELECT core_version FROM fdd.schema_meta;` returns 5.
