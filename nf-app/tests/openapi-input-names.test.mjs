@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ROLES_PATH = path.join(ROOT, "nf-app/static/roles/openfdd-roles.json");
 const OPENAPI_PATH = path.join(ROOT, "openapi/open-fdd-ui-api.yaml");
+const PYTHON = process.env.OPENFDD_PYTHON || (process.platform === "win32" ? "python" : "python3");
 const SYNC = path.join(ROOT, "scripts/nf/sync_openapi_input_names.py");
 
 const rolesFile = JSON.parse(fs.readFileSync(ROLES_PATH, "utf8"));
@@ -33,6 +34,6 @@ test("InputName markdown table lists each rule_input role once", () => {
 });
 
 test("sync_openapi_input_names.py --check passes", () => {
-  const r = spawnSync("python3", [SYNC, "--check"], { cwd: ROOT, encoding: "utf8" });
+  const r = spawnSync(PYTHON, [SYNC, "--check"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });

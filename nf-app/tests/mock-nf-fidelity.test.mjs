@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const MOCK = fileURLToPath(new URL("../dev/mock-nf.mjs", import.meta.url));
+const PYTHON = process.env.OPENFDD_PYTHON || (process.platform === "win32" ? "python" : "python3");
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 const freePort = () => new Promise((resolve, reject) => {
@@ -72,7 +73,7 @@ for rel in ("static/index.html", "static/chart.html", "static/tree.html"):
         assert stamp.search(mo.group(0)), f"{rel}: {mo.group(2)} missing ?v= stamp"
 print("ok")
 `;
-  assert.equal(execFileSync("python3", ["-c", py], { encoding: "utf8" }).trim(), "ok");
+  assert.equal(execFileSync(PYTHON, ["-c", py], { encoding: "utf8" }).trim(), "ok");
 });
 
 test("static redirect is 301; static 404 is text/plain; point/updates/data is 200 []", async () => {

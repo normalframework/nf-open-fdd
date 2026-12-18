@@ -5,13 +5,14 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const PYTHON = process.env.OPENFDD_PYTHON || (process.platform === "win32" ? "python" : "python3");
 const SCRIPT = fileURLToPath(new URL("./fixtures/rdf_to_turtle.mjs", import.meta.url));
-const rdflibOk = spawnSync("python3", ["-c", "import rdflib"], { encoding: "utf8" }).status === 0;
+const rdflibOk = spawnSync(PYTHON, ["-c", "import rdflib"], { encoding: "utf8" }).status === 0;
 
 test("Python read_turtle recovers the same sites, equips and point uuids as the JS export", { skip: !rdflibOk && "rdflib not installed" }, () => {
   const turtle = spawnSync("node", [SCRIPT], { cwd: ROOT, encoding: "utf8" });
   assert.equal(turtle.status, 0, turtle.stderr);
-  const py = spawnSync("python3", ["-c", `
+  const py = spawnSync(PYTHON, ["-c", `
 import json, sys
 from open_fdd.nf.export import read_turtle
 m = read_turtle(sys.stdin.read())
