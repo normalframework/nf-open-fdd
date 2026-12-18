@@ -1,0 +1,9 @@
+{
+  "records": [
+    { "uuid": "11111111-0000-4000-8000-000000000001", "name": "Site A", "pointType": "SITE", "attrs": { "id": "site-a", "markers": "site", "dis": "Site A" } },
+    { "uuid": "11111111-0000-4000-8000-000000000002", "name": "AHU-1", "pointType": "EQUIPMENT", "attrs": { "id": "AHU-1", "siteRef": "site-a", "markers": "equip,ahu,rooftop", "dis": "AHU-1" } },
+    { "uuid": "11111111-0000-4000-8000-000000000003", "name": "CTRL-1", "pointType": "DEVICE", "attrs": { "id": "CTRL-1", "siteRef": "site-a", "equipRef": "AHU-1", "markers": "device,bacnet,controller", "dis": "CTRL-1" } },
+    { "uuid": "11111111-0000-4000-8000-000000000004", "name": "SAT", "pointType": "POINT", "attrs": { "siteRef": "site-a", "equipRef": "AHU-1", "deviceRef": "CTRL-1", "markers": "point,sensor,discharge,air,temp,his,cur", "kind": "Number", "unit": "degC", "dis": "Supply air temp" } },
+    { "uuid": "11111111-0000-4000-8000-000000000005", "name": "FAN-C", "pointType": "POINT", "attrs": { "siteRef": "site-a", "equipRef": "AHU-1", "markers": "point,cmd,discharge,fan,run,writable,his,cur", "kind": "Bool", "dis": "Fan cmd" } }
+  ]
+}

@@ -62,6 +62,7 @@ COMMON_OPTIONS = [
     _opt("latitude", "Site latitude override (otherwise NF Sites, then the modeled site)"),
     _opt("longitude", "Site longitude override"),
     _opt("site", "NF site id, only needed when several sites have coordinates"),
+    _opt("rdfCacheDir", "Optional directory for the rdf hook's persistent Turtle cache (default: .open-fdd-data/rdf-cache under the hook cwd)"),
 ]
 ENGINE_OPTIONS = [
     _opt("engine", "FDD engine: auto | duckdb | timescale. auto uses DuckDB unless Timescale is configured. sqlite and pglite were removed.", "auto"),

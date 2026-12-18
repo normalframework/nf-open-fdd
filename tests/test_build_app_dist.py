@@ -88,8 +88,10 @@ def test_no_memory_caps_by_default(tmp_path):
 
 
 def test_duckdb_option_names_match_what_the_hook_reads():
-    fdd = (ROOT / "nf-app" / "hooks" / "fdd.js").read_text(encoding="utf-8")
-    assert "config.duckdbMemoryLimit" in fdd and "config.duckdbThreads" in fdd
+    run = (ROOT / "nf-app" / "hooks" / "lib" / "fdd-run.js").read_text(encoding="utf-8")
+    assert "config.duckdbMemoryLimit" in run and "config.duckdbThreads" in run
+    duckdb_opts = {o["name"] for o in dist.options_for("duckdb")}
+    assert {"duckdbMemoryLimit", "duckdbThreads", "rdfCacheDir"}.issubset(duckdb_opts)
 
 
 def test_zip_names(tmp_path):

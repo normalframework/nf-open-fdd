@@ -16,9 +16,12 @@ const crypto = require('crypto');
 const { queryPoints } = require('./lib/paging.js');
 const startArgs = require('./lib/start-hook-args.js');
 
+const MANIFEST_NAME = 'rdf-graph.json';
+
 const STATIC = path.join(__dirname, '..', 'static');
 const DEFAULT_LIMIT = 150000;   // UTF-8 bytes of Turtle per answer (NF keeps the answer as one event line)
 const MAX_LIMIT = 190000;
+const { normalizeConfig } = require('./lib/settings.js');
 
 /** static/model.js in a sandbox: toPoint, idOf, ENTITY_TYPES, modelToTurtle, rdfBaseOf (the UI's own code). */
 function loadShared() {
@@ -50,13 +53,95 @@ function baseOf(args = {}, shared = loadShared()) {
   return shared.rdfBaseOf();
 }
 
-/** {model, turtle, base, shared} for the NF this hook runs on. */
-async function buildTurtle(sdk, args = {}) {
+/** Cache directory when configured (hook arg, env, or app option rdfCacheDir); null disables persistence. */
+function cacheDirOf(args = {}, config = {}) {
+  if (args.noCache === true || args.cache === false) return null;
+  const fromArg = args.rdfCacheDir != null && String(args.rdfCacheDir).trim();
+  if (fromArg) return path.resolve(String(fromArg));
+  if (process.env.OPENFDD_RDF_CACHE_DIR) return path.resolve(process.env.OPENFDD_RDF_CACHE_DIR);
+  const cfg = normalizeConfig(config || {});
+  if (cfg.rdfCacheDir) return path.resolve(String(cfg.rdfCacheDir));
+  if (process.env.OPENFDD_APP_DATA) return path.join(path.resolve(process.env.OPENFDD_APP_DATA), 'rdf-cache');
+  return null;
+}
+
+const byUuid = (a, b) => String(a.uuid || '').localeCompare(String(b.uuid || ''));
+
+/** Stable fingerprint of the NF model the Turtle is built from (invalidates cache when tags or refs change). */
+function modelTagHash(model, base, nfBase = '') {
+  const entity = (r) => ({ uuid: r.uuid, name: r.name, pointType: r.pointType, attrs: r.attrs });
+  const point = (p) => ({
+    uuid: p.uuid, name: p.name, dis: p.dis, equipRef: p.equipRef, siteRef: p.siteRef, deviceRef: p.deviceRef,
+    tags: p.tags, unit: p.unit, kind: p.kind, cls: p.cls,
+    ofddRole: ((p.rec || {}).attrs || {}).ofddRole || '',
+  });
+  const payload = {
+    base, nfBase: nfBase || '',
+    sites: [...model.sites].map(entity).sort(byUuid),
+    equips: [...model.equips].map(entity).sort(byUuid),
+    devices: [...model.devices].map(entity).sort(byUuid),
+    points: [...model.points].map(point).sort(byUuid),
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
+function manifestPath(dir) { return path.join(dir, MANIFEST_NAME); }
+
+/** @returns {{ snapshot: string, base: string, path: string, built_at: string, model_tag: string, nfBase?: string } | null} */
+function readCacheManifest(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(manifestPath(dir), 'utf8'));
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeFileAtomic(file, data) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, file);
+}
+
+/** @returns {{ turtle: string, snapshot: string, fromCache: true } | null} */
+function readCachedTurtle(dir, modelTag, base, nfBase) {
+  const manifest = readCacheManifest(dir);
+  if (!manifest || manifest.model_tag !== modelTag || manifest.base !== base || (manifest.nfBase || '') !== (nfBase || '')) return null;
+  const ttlPath = path.isAbsolute(manifest.path) ? manifest.path : path.join(dir, manifest.path);
+  if (!fs.existsSync(ttlPath)) return null;
+  const turtle = fs.readFileSync(ttlPath, 'utf8');
+  const snapshot = crypto.createHash('sha256').update(turtle).digest('hex');
+  if (manifest.snapshot !== snapshot) return null;
+  return { turtle, snapshot, fromCache: true };
+}
+
+/** Persist Turtle keyed by model tag; snapshot is sha256(turtle) for paging clients. */
+function writeCachedTurtle(dir, modelTag, { base, nfBase, turtle, built_at }) {
+  const snapshot = crypto.createHash('sha256').update(turtle).digest('hex');
+  const rel = `${snapshot}.ttl`;
+  const ttlPath = path.join(dir, rel);
+  writeFileAtomic(ttlPath, turtle);
+  const manifest = { snapshot, model_tag: modelTag, base, nfBase: nfBase || '', path: rel, built_at };
+  writeFileAtomic(manifestPath(dir), `${JSON.stringify(manifest)}\n`);
+  return { snapshot, manifest };
+}
+
+/** {model, turtle, base, shared, snapshot} for the NF this hook runs on. */
+async function buildTurtle(sdk, args = {}, config = {}) {
   const shared = loadShared();
   const model = await loadModel(sdk.http, shared);
   const base = baseOf(args, shared);
-  const { turtle } = shared.modelToTurtle(model, base, { nfBase: args.nfBase || '' });
-  return { model, turtle, base, shared };
+  const nfBase = args.nfBase || '';
+  const modelTag = modelTagHash(model, base, nfBase);
+  const dir = cacheDirOf(args, config);
+  const cached = dir ? readCachedTurtle(dir, modelTag, base, nfBase) : null;
+  if (cached) {
+    return { model, turtle: cached.turtle, base, shared, snapshot: cached.snapshot, modelTag, cacheDir: dir, fromCache: true };
+  }
+  const { turtle } = shared.modelToTurtle(model, base, { nfBase });
+  const snapshot = crypto.createHash('sha256').update(turtle).digest('hex');
+  if (dir) writeCachedTurtle(dir, modelTag, { base, nfBase, turtle, built_at: new Date().toISOString() });
+  return { model, turtle, base, shared, snapshot, modelTag, cacheDir: dir, fromCache: false };
 }
 
 const intArg = (v, dflt, name, max = Infinity) => {
@@ -80,16 +165,17 @@ function sliceBytes(text, offset, limit) {
   return text.slice(offset, i);
 }
 
-/** @param {{sdk: any, args?: any, now?: () => number}} o */
-async function handle({ sdk, args = {}, now = () => Date.now() }) {
+/** @param {{sdk: any, args?: any, config?: any, now?: () => number}} o */
+async function handle({ sdk, args = {}, config = {}, now = () => Date.now() }) {
   const log = (m) => (sdk && sdk.logEvent ? sdk.logEvent(m) : console.log(m));
   const t0 = now();
   let result;
   try {
     const offset = intArg(args.offset, 0, 'offset');
     const limit = Math.max(1, intArg(args.limit, DEFAULT_LIMIT, 'limit', MAX_LIMIT));
-    const { model, turtle, base } = await buildTurtle(sdk, args);
-    const snapshot = crypto.createHash('sha256').update(turtle).digest('hex');
+    const cfg = config && Object.keys(config).length ? config : (sdk && sdk.config) || {};
+    const built = await buildTurtle(sdk, args, cfg);
+    const { model, turtle, base, snapshot } = built;
     if (args.snapshot && args.snapshot !== snapshot) throw Object.assign(new Error('the model changed while paging; start again from offset 0'), { code: 'model_changed' });
     if (offset > turtle.length) throw new Error('args.offset is past the end of the Turtle');
     // `limit` bounds the logged JSON line, not just the Turtle: JSON escaping (quotes, newlines) adds bytes
@@ -98,7 +184,8 @@ async function handle({ sdk, args = {}, now = () => Date.now() }) {
       const chunk = sliceBytes(turtle, offset, Math.max(1, budget));
       const end = offset + chunk.length;
       result = { ok: true, ms: now() - t0, base, snapshot, total_chars: turtle.length, offset,
-        next_offset: end < turtle.length ? end : null, points: model.points.length, turtle: chunk };
+        next_offset: end < turtle.length ? end : null, points: model.points.length, turtle: chunk,
+        ...(built.modelTag ? { model_tag: built.modelTag, from_cache: !!built.fromCache } : {}) };
       const over = Buffer.byteLength(JSON.stringify(result), 'utf8') - limit;
       if (over <= 0) break;
       if (budget <= 1) throw new Error('args.limit is too small for one character of Turtle plus the answer');
@@ -114,6 +201,9 @@ async function handle({ sdk, args = {}, now = () => Date.now() }) {
 
 const argsOf = (ctx) => startArgs.startHookArgs(ctx);
 module.exports = Object.assign(
-  async (ctx) => handle({ sdk: ctx.sdk, args: argsOf(ctx) }),
-  { handle, argsOf, buildTurtle, loadShared, loadModel, baseOf, sliceBytes },
+  async (ctx) => handle({ sdk: ctx.sdk, args: argsOf(ctx), config: ctx.config }),
+  {
+    handle, argsOf, buildTurtle, loadShared, loadModel, baseOf, sliceBytes,
+    cacheDirOf, modelTagHash, readCacheManifest, readCachedTurtle, writeCachedTurtle,
+  },
 );

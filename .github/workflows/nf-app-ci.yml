@@ -78,7 +78,7 @@ jobs:
           OPENFDD_PYTHON: python3
         run: |
           # the SQL analytics tests call the core's Python renderers / runner (open_fdd.analytics imports pandas)
-          python3 -m pip install --quiet pytest pandas numpy pyyaml 'duckdb>=2.0.1' requests jsonschema
+          python3 -m pip install --quiet pytest pandas numpy pyyaml 'duckdb>=2.0.1' requests jsonschema rdflib pyoxigraph==0.5.13
           node --test nf-app/tests/*.test.mjs
           python3 -m pytest -q tests
           node --test nf-app/timescale/test/bounds.test.mjs
@@ -101,6 +101,8 @@ jobs:
           print(f"version OK: {v}")
           EOF2
           python3 scripts/nf/sync_shared.py --check
+          python3 scripts/nf/sync_openapi_input_names.py --check
+          python3 scripts/nf/build_ui_bundle.py --check
           node scripts/nf/build_runtime_defaults.mjs --check
           python3 scripts/nf/build_app_dist.py --check
 

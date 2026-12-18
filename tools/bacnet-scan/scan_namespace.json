@@ -1,0 +1,4 @@
+{
+  "scan": "urn:bacnet-site-scan:",
+  "bacnet_standard": "http://data.ashrae.org/bacnet/"
+}

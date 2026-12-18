@@ -11,3 +11,5 @@ coverage/
 *.log
 # core checkout at the pinned commit (scripts/fetch_core.py)
 .core/
+# local RDF hook cache default (shared/hooks/rdf.js)
+.open-fdd-data/
