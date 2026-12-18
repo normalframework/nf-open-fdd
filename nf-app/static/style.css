@@ -153,9 +153,18 @@ tr.clickable:hover td { background: var(--panel2); }
 .fdd-more > .panel { margin-top: 12px; }
 /* Weekly occupancy calendar: site-scoped, one editor and one reference line for every weekly runtime chart. */
 .occ-editor summary { cursor: pointer; font-weight: 650; margin-bottom: 12px; }
-.occ-editor table { max-width: 620px; margin: 12px 0; }
-.occ-editor th, .occ-editor td { padding: 5px 12px; text-align: left; }
-.occ-editor input[type="time"] { max-width: 110px; }
+.occ-grid-host { margin: 12px 0; overflow-x: auto; }
+.occ-grid { min-width: 720px; font-size: 12px; }
+.occ-grid-row { display: grid; grid-template-columns: 88px repeat(24, minmax(0, 1fr)); gap: 1px; align-items: stretch; }
+.occ-grid-head .occ-grid-hour { text-align: center; font-weight: 600; color: var(--muted, #64748b); padding: 2px 0; }
+.occ-grid-day { font-weight: 600; padding: 4px 6px 4px 0; }
+.occ-grid-hour-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; }
+.occ-grid-slot { padding: 0; border: 0; min-height: 14px; background: var(--occ-slot-off, #e2e8f0); cursor: pointer; border-radius: 1px; }
+.occ-grid-slot.on { background: var(--occ-slot-on, #2563eb); }
+.occ-grid-slot:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.occ-grid-slot:disabled { opacity: 0.55; cursor: not-allowed; }
+[data-theme="dark"] .occ-grid-slot { --occ-slot-off: #334155; }
+[data-theme="dark"] .occ-grid-slot.on { --occ-slot-on: #3b82f6; }
 .occ-editor > strong { display: block; margin: 8px 0; }
 .occ-editor .occ-json { display: block; width: 100%; max-width: 620px; margin-top: 10px; font-family: ui-monospace, monospace; font-size: 12px; }
 .occ-editor > button, .occ-editor > span { margin-right: 10px; }

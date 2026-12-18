@@ -11,7 +11,7 @@ const F2C = (f) => (f - 32) * 5 / 9;
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} != ${b}`);
 
 class El {
-  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.textContent = ""; this.value = ""; this.checked = false; this.disabled = false; this.hidden = false; this.isConnected = true; this.id = ""; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.textContent = ""; this.value = ""; this.checked = false; this.disabled = false; this.hidden = false; this.isConnected = true; this.id = ""; this.className = ""; this.classList = { _s: new Set(), toggle(k, on) { if (on) this._s.add(k); else this._s.delete(k); }, add(k) { this._s.add(k); }, remove(k) { this._s.delete(k); } }; }
   append(...n) { this.children.push(...n); }
   replaceChildren(...n) { this.children = []; this.append(...n); }
   addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
@@ -27,7 +27,11 @@ function setup({ units = "si", saved = null } = {}) {
   const ctx = vm.createContext({
     console, Intl, Date, Math, JSON,
     localStorage: { getItem: () => units },
-    document: { getElementById: (id) => (id === "overviewOccupancy" ? host : null), createElement: (t) => new El(t), createElementNS: (_ns, t) => new El(t) },
+    document: {
+      getElementById: (id) => (id === "overviewOccupancy" ? host : null),
+      createElement: (t) => { const e = new El(t); e.id = ""; return e; },
+      createElementNS: (_ns, t) => new El(t),
+    },
   });
   ctx.globalThis = ctx;
   ctx.ofddTuning = { async callHook(a) {
@@ -35,7 +39,9 @@ function setup({ units = "si", saved = null } = {}) {
     saves.push(a);
     return { ok: true, calendar: a.overrides.calendar, revision: 5 };
   } };
-  for (const f of ["units.js", "zone-band.js", "occupancy.js", "occupancy-editor.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
+  for (const f of ["units.js", "zone-band.js", "occupancy.js", "occupancy-schedule-grid.js", "occupancy-schedule-grid-ui.js", "occupancy-editor.js"]) {
+    vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
+  }
   return { host, ctx, saves, ZB: ctx.ofddZoneBand };
 }
 const mount = async (s, redraws = []) => { await s.ctx.ofddOccupancyEditor.render({ site: "S1", timezone: "America/Chicago", onChange: () => { redraws.push(1); } }); return s.host.find("zoneBand"); };

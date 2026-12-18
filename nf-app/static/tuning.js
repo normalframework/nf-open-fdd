@@ -643,6 +643,8 @@
           return;
         }
         clearDraft(ctx, st.scopeKey);
+        if (root.ofddSqlAnalyticsWire && root.ofddSqlAnalyticsWire.clearMemo) root.ofddSqlAnalyticsWire.clearMemo();
+        else if (root.ofddSqlAnalytics && root.ofddSqlAnalytics.clearMemo) root.ofddSqlAnalytics.clearMemo();
         const msg = mode === "reset"
           ? `Reset ${ctx.ruleId} to inherited defaults (revision ${revText(ans)}); the next FDD run applies it.`
           : `Saved revision ${revText(ans)}; the next FDD run applies it.`;

@@ -3,6 +3,7 @@
 // Classic script (browser global `ofddHistAxes`) and CommonJS (tests).
 (function (root) {
   const MAX_POINTS = 8;
+  const MAX_Y_AXES = 4;             // left + up to 3 right; further units fold onto the last axis
   const AXIS_WIDTH = 70;          // px per extra right-hand axis
   const BINARY_KEY = "\u0000binary";
   const BINARY_LABEL = "on / off";
@@ -33,7 +34,14 @@
       if (!by.has(unit)) by.set(unit, { key: unit, unit, label: unit || NO_UNIT_LABEL, binary: false, entries: [] });
       by.get(unit).entries.push(e);
     }
-    return [...by.values(), ...(binary ? [binary] : [])];
+    let axes = [...by.values(), ...(binary ? [binary] : [])];
+    if (axes.length > MAX_Y_AXES) {
+      const head = axes.slice(0, MAX_Y_AXES - 1);
+      const tail = axes.slice(MAX_Y_AXES - 1);
+      head.push({ key: "folded", unit: "", label: "combined units", binary: false, entries: tail.flatMap((a) => a.entries) });
+      axes = head;
+    }
+    return axes;
   }
 
   /** yAxis entries: first left, second right, further ones offset on the right. */

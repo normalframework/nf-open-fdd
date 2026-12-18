@@ -98,7 +98,7 @@ The weekly runtime charts and VAV-1 / SCHED-1 use one weekly calendar, in the si
 | # | Source | Notes |
 |---|---|---|
 | 1 | Calendar saved from the Overview | Timescale only, rule `OCC-CALENDAR`, per site |
-| 2 | `schedule` app option | The same document as JSON: `{"timezone", "days": {"mon": {"occupied", "start", "end"}, ...}, "zone_band": {"lo_c", "hi_c"}}`. One per app. A missing day or field takes the default; an invalid document is logged and ignored. On DuckDB the Overview editor is read only and prints the JSON to paste into the option in the NF console |
+| 2 | `schedule` app option | The same document as JSON: `{"timezone", "days": {"mon": {"occupied", "start", "end"}, ...}, "zone_band": {"lo_c", "hi_c"}}`. One per app. A missing day or field takes the default; an invalid document is logged and ignored. On DuckDB the Overview editor is read only (viewer credentials cannot write app options); see [schedule-duckdb.md](schedule-duckdb.md) |
 | 3 | NF schedule bound to the site's occupancy point | Read only |
 | 4 | Default | Mon-Fri 07:00-17:00, Sat-Sun 09:00-13:00 (58 h/week) |
 

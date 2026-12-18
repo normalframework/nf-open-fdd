@@ -13,7 +13,7 @@ function load() {
   const ctx = vm.createContext({ console, URLSearchParams, TextDecoder, atob, btoa, localStorage: { getItem: () => "si" } });
   ctx.FAULT_LANE = { lineStyle: { color: "red" }, areaStyle: { color: "red" } };
   ctx.pickWindow = () => 3600; ctx.ofddChart = () => ({}); ctx.ofddRender = () => {};
-  for (const f of ["units.js", "paging.js", "nf.js", "model.js", "fdd.js", "schedule.js", "charts.js", "rcx.js", "plot-spec-data.js", "fdd-plots.js", "rcx-overview.js", "rcx-presets.js"]) {
+  for (const f of ["units.js", "paging.js", "nf.js", "model.js", "fdd.js", "schedule.js", "charts.js", "rcx.js", "motor-roles.js", "plot-spec-data.js", "fdd-plots.js", "rcx-overview.js", "rcx-presets.js"]) {
     vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
   }
   ctx.get = (n) => vm.runInContext(n, ctx);
@@ -29,13 +29,13 @@ function panels(plant, place) {
 
 const PLANT_PANELS = {
   "mech-cooling-hours": "DX / compressor / chiller cooling hours binned by outdoor air (#1598)",
-  zone_temps: "zone temperatures", zone_comfort_rank: "zone comfort ranking", "weekly-chiller": "chiller weekly run hours",
+  zone_temps: "zone temperatures", zone_comfort_rank: "zone comfort ranking",
   chw_temps_ts: "chilled-water temperatures",
 };
 
 test("AHU-only model: run hours show on Overview; scatter and air-side timeseries wait for Analytics", () => {
   const p = panels("ahu", "overview");
-  assert.ok(p.has("weekly-fan"), "weekly-fan shows");
+  assert.ok(p.has("motor-weekly"), "motor-weekly shows");
   for (const id of ["ahu_dats", "economizer-delta"]) assert.ok(!p.has(id), `${id} is not on the default Overview`);
   const more = panels("ahu", "more");
   for (const id of ["ahu_dats", "economizer-delta"]) assert.ok(more.has(id), `${id} is on Analytics`);
@@ -45,7 +45,7 @@ test("AHU-only model: run hours show on Overview; scatter and air-side timeserie
 test("full model: Overview is plant and zone temps; scatter waits for Analytics", () => {
   const p = panels("full", "overview");
   for (const [id, what] of Object.entries(PLANT_PANELS)) assert.ok(p.has(id), `${what} (${id}) shows`);
-  assert.deepEqual(p.get("weekly-fan").sort(), ["AHU-1", "AHU-2"], "both AHUs' run hours together");
+  assert.ok(p.has("motor-weekly"), "motor-weekly aggregates every motor");
   assert.deepEqual(p.get("mech-cooling-hours").sort(), ["AHU-2", "CH-1"], "DX unit and chiller binned together; AHU-1 has no cooling proof");
   assert.deepEqual(p.get("zone_temps").sort(), ["VAV-1", "VAV-2", "VAV-3"], "all zones together");
   for (const id of ["hw_reset_scatter", "chw_reset_scatter", "ahu_dats", "vav_damper_box"]) assert.ok(!p.has(id), `${id} is not fetched on Overview`);

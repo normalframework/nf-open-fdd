@@ -143,6 +143,8 @@
     "/static/motor-roles.js": "static/motor-roles.js",
     "/static/nf.js": "static/nf.js",
     "/static/occupancy-editor.js": "static/occupancy-editor.js",
+    "/static/occupancy-schedule-grid-ui.js": "static/occupancy-schedule-grid-ui.js",
+    "/static/occupancy-schedule-grid.js": "static/occupancy-schedule-grid.js",
     "/static/occupancy.js": "static/occupancy.js",
     "/static/paging.js": "static/paging.js",
     "/static/plot-spec-data.js": "static/plot-spec-data.js",

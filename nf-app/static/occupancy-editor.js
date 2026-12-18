@@ -10,6 +10,8 @@
   root.ofddOccCalendars = root.ofddOccCalendars || {};
   const O = () => root.ofddOccupancy;
   const ZB = () => root.ofddZoneBand;
+  const SG = () => root.ofddOccScheduleGrid;
+  const SGUI = () => root.ofddOccScheduleGridUi;
   // the slider follows the header units button (units.js, localStorage "openfdd-units"); imperial is display only
   const system = () => (root.ofddUnits ? root.ofddUnits.displaySystem() : "si");
   const SVG = "http://www.w3.org/2000/svg";
@@ -81,28 +83,11 @@
     const details = node("details", null, { className: "occ-editor" });
     const sum = node("summary", "Weekly occupancy calendar");
     const hours = node("strong", "", { id: "occHours" });
-    const note = node("p", "Times are local to the site. An end at or before start wraps past midnight. Edits update the weekly reference line live; " + (st.option ? "copy the JSON below into the `schedule` app option to keep them." : "Save stores this site’s calendar."), { className: "hint" });
+    const note = node("p", "Times are local to the site. Paint occupied hours on the grid (15-minute snap; shift+drag erases). An end at or before start wraps past midnight. Edits update the weekly reference line live; " + (st.option ? "copy the JSON below into the `schedule` app option in the NF console (the page cannot write app options with viewer credentials)." : "Save stores this site’s calendar."), { className: "hint" });
     const zoneLabel = node("label", "Site timezone ");
     const zone = node("input", null, { type: "text", value: st.calendar.timezone, id: "occTimezone", required: true });
     zoneLabel.append(zone);
-    const table = node("table");
-    const head = node("thead"), tr = node("tr");
-    for (const h of ["Day", "Occupied", "Start", "End"]) tr.append(node("th", h));
-    head.append(tr); table.append(head);
-    const body = node("tbody"), inputs = new Map();
-    for (const d of O().DAYS) {
-      const row = node("tr"); row.append(node("th", O().DAY_LABELS[d]));
-      const controls = {};
-      for (const [key, type] of [["occupied", "checkbox"], ["start", "time"], ["end", "time"]]) {
-        const td = node("td"), input = node("input", null, { type, id: `occ-${d}-${key}` });
-        input.setAttribute("aria-label", `${O().DAY_LABELS[d]} ${key}`);
-        if (type === "checkbox") input.checked = st.calendar.days[d].occupied;
-        else input.value = st.calendar.days[d][key];
-        controls[key] = input; td.append(input); row.append(td);
-      }
-      inputs.set(d, controls); body.append(row);
-    }
-    table.append(body);
+    const gridHost = node("div", null, { id: "occGridHost", className: "occ-grid-host" });
     const status = node("span", "", { className: "hint", role: "status", id: "occStatus" });
     const save = node("button", "Save occupancy calendar", { type: "button", className: "btn", id: "occSave" });
     const reset = node("button", `Use default (${+O().occupiedHoursPerWeek(O().defaultCalendar()).toFixed(2)} h/week)`, { type: "button", className: "btn", id: "occDefault" });
@@ -161,11 +146,10 @@
       st.calendar = { ...st.calendar, zone_band: { lo_c: d.lo_c, hi_c: d.hi_c } };
       st.touched = true; root.ofddOccCalendars[site] = st.calendar; drawBand(); drawState(); redraw();
     });
-    const update = () => {
+    const applyCalendar = (cal, err) => {
+      if (err) { st.error = err; drawState(); return; }
       try {
-        const days = {};
-        for (const [d, c] of inputs) days[d] = { occupied: c.occupied.checked, start: c.start.value, end: c.end.value };
-        st.calendar = O().normalizeCalendar({ timezone: zone.value, days, zone_band: st.calendar.zone_band });
+        st.calendar = O().normalizeCalendar({ ...cal, timezone: zone.value });
         st.touched = true;
         root.ofddOccCalendars[site] = st.calendar;
         st.error = ""; st.saveError = "";
@@ -173,6 +157,23 @@
       } catch (e) { st.error = e.message || String(e); }
       drawState();
     };
+    const updateZone = () => {
+      try {
+        st.calendar = O().normalizeCalendar({ ...st.calendar, timezone: zone.value });
+        st.touched = true;
+        root.ofddOccCalendars[site] = st.calendar;
+        st.error = ""; st.saveError = "";
+        if (st.gridApi) st.gridApi.setCalendar(st.calendar);
+        redraw();
+      } catch (e) { st.error = e.message || String(e); }
+      drawState();
+    };
+    const gridApi = SG() && SGUI() ? SGUI().mountScheduleGrid(gridHost, {
+      getCalendar: () => ({ ...st.calendar, timezone: zone.value }),
+      onChange: applyCalendar,
+      disabled: () => st.busy,
+    }) : null;
+    st.gridApi = gridApi;
     const drawState = () => {
       if (!save.isConnected) return;
       const h = O().occupiedHoursPerWeek(st.calendar);
@@ -195,18 +196,16 @@
       zbStatus.textContent = status.textContent;
       reset.disabled = st.busy;
       zone.disabled = st.busy;
-      for (const c of inputs.values()) {
-        c.occupied.disabled = st.busy;
-        c.start.disabled = st.busy || !c.occupied.checked;
-        c.end.disabled = st.busy || !c.occupied.checked;
-      }
     };
-    zone.addEventListener("input", update);
-    for (const c of inputs.values()) for (const input of Object.values(c)) input.addEventListener("input", update);
+    zone.addEventListener("input", updateZone);
     reset.addEventListener("click", () => {
       const cal = O().defaultCalendar(zone.value);
-      for (const [d, c] of inputs) { c.occupied.checked = cal.days[d].occupied; c.start.value = cal.days[d].start; c.end.value = cal.days[d].end; }
-      zone.value = cal.timezone; update();
+      zone.value = cal.timezone;
+      st.calendar = cal;
+      st.touched = true;
+      root.ofddOccCalendars[site] = st.calendar;
+      if (gridApi) gridApi.setCalendar(cal);
+      st.error = ""; redraw(); drawState();
     });
     const doSave = async () => {
       st.busy = true; drawState();
@@ -216,7 +215,10 @@
         if (!ans.ok) throw new Error(ans.error || "Save failed");
         st.calendar = O().normalizeCalendar(ans.calendar);
         st.saved = JSON.stringify(st.calendar); st.revision = ans.revision; st.saveError = ""; st.stored = true;
-        root.ofddOccCalendars[site] = st.calendar; redraw();
+        root.ofddOccCalendars[site] = st.calendar;
+        if (root.ofddSqlAnalyticsWire && root.ofddSqlAnalyticsWire.clearMemo) root.ofddSqlAnalyticsWire.clearMemo();
+        if (st.gridApi) st.gridApi.setCalendar(st.calendar);
+        redraw();
       } catch (e) { st.saveError = `Not saved: ${e.message || e} (your changes are kept; Save to retry)`; }
       // the editor on screen may be a newer render of this site (a theme change during Save): refresh that one
       finally { st.busy = false; if (st.view) st.view(); }
@@ -226,7 +228,7 @@
     // DuckDB: no Save button, the current draft as the JSON to paste into the `schedule` app option
     const optionJson = node("textarea", null, { id: "occOptionJson", readOnly: true, rows: 12, className: "occ-json" });
     optionJson.setAttribute("aria-label", "Calendar JSON for the schedule app option");
-    details.append(sum, hours, note, zoneLabel, table, save, reset, status);
+    details.append(sum, hours, note, zoneLabel, gridHost, node("p", "Drag to paint occupied hours; double-click or Delete/Backspace clears a cell; Shift+drag erases.", { className: "hint" }), save, reset, status);
     if (st.option) details.append(optionJson);
     st.view = () => { drawBand(); drawState(); };
     host.replaceChildren(zbPanel, details); drawBand(); drawState();

@@ -442,7 +442,7 @@ test("ahu-runtime-daily view: hours per day per AHU from fan status, labelled; c
   assert.equal(o.yAxis.max, 24);
   assert.equal(kpis[0].id, "ahu-run-hours"); assert.equal(kpis[0].value, "8.0 h");
   assert.match(note, /from status/);
-  assert.ok(!view(ctx, "weekly-fan").tabHidden && !view(ctx, "weekly-fan-cmd").tabHidden, "the weekly AHU runtime chart is back on the tab (daily stays as the headline)");
+  assert.ok(view(ctx, "weekly-fan").tabHidden && view(ctx, "weekly-fan-cmd").tabHidden, "legacy weekly AHU charts stay off the tab; motor-weekly covers them");
   // an AHU with only a command point: same chart, labelled "command"
   const noStatus = setup(POINTS.filter((p) => p.name !== "FAN-S"));
   noStatus.ctx.series.set(noStatus.byName("FAN-C").uuid, hourly(48, (i) => (i % 24 >= 6 && i % 24 < 12 ? 1 : 0)));
@@ -468,7 +468,7 @@ test("BAS vs web OAT is an FDD-tab chart (signals + OAT-METEO fault lane) under 
 test("plant motors keep their weekly charts (the daily ones are registered only); cooling hours are one chart for all modeled cooling devices", async () => {
   const { ctx } = setup();
   const vs = views(ctx), byId = Object.fromEntries(vs.map((v) => [v.id, v]));
-  for (const v of vs.filter((x) => /^weekly-/.test(x.id))) assert.ok(!v.tabHidden, `${v.id} is drawn`);
+  for (const v of vs.filter((x) => /^weekly-/.test(x.id))) assert.ok(v.tabHidden, `${v.id} is registered only (motor-weekly)`);
   for (const id of ["runtime-daily-pump", "runtime-daily-chw-pump", "runtime-daily-cw-pump", "runtime-daily-compressor", "runtime-daily-chiller", "runtime-daily-tower-fan"]) {
     assert.equal(byId[id].group, "Plant", id); assert.equal(byId[id].tabHidden, true, `${id}: the weekly chart replaces it`);
   }
@@ -552,7 +552,8 @@ test("weekly chart: the reference line is the occupancy calendar's bare-minimum 
 test("weekly runtime is the Overview's AHU chart: the daily AHU view is registered only", () => {
   const { ctx } = setup();
   assert.equal(view(ctx, "ahu-runtime-daily").tabHidden, true);
-  assert.ok(!view(ctx, "weekly-fan").tabHidden);
+  assert.ok(view(ctx, "weekly-fan").tabHidden);
+  assert.ok(!view(ctx, "motor-weekly").tabHidden);
 });
 
 // ---- Overview motor chart: weekly run hours of EVERY motor (view motor-weekly, SQL motor families) -------------------
@@ -695,7 +696,8 @@ test("zone legend (highlight mode): hover highlights, click pins, search narrows
   parent.children.push(chart); chart.parentNode = parent;
   const actions = [];
   const items = [{ name: "VAV-1", color: "#111" }, { name: "VAV-2", color: "#222" }, { name: "RTU-1", color: "#333" }];
-  const box = ctx.rcxOverviewMath.mountMotorLegend(chart, { dispatchAction: (a) => actions.push(a) }, items, doc, { mode: "highlight" });
+  const chartApi = { dispatchAction: (a) => actions.push(a), setOption: (o) => actions.push({ type: "setOption", selected: o.legend && o.legend.selected }) };
+  const box = ctx.rcxOverviewMath.mountMotorLegend(chart, chartApi, items, doc, { mode: "highlight" });
   const [bar, list] = box.children, [search, clear] = bar.children;
   assert.equal(bar.children.length, 2, "Clear only: no All / None in highlight mode");
   assert.equal(search.placeholder, "Search 3 zones");
@@ -710,7 +712,9 @@ test("zone legend (highlight mode): hover highlights, click pins, search narrows
   actions.length = 0;
   search.value = "vav"; search.listeners.input();
   assert.deepEqual(list.children.map((b) => b.hidden), [false, false, true]);
-  assert.deepEqual(actions.map((a) => [a.type, a.name]), [["legendSelect", "VAV-1"], ["legendSelect", "VAV-2"], ["legendUnSelect", "RTU-1"]], "the filter decides which zones are drawn");
+  const setOps = actions.filter((a) => a.type === "setOption");
+  assert.equal(setOps.length, 1, "one setOption per search keystroke");
+  assert.equal(JSON.stringify(setOps[0].selected), JSON.stringify({ "VAV-1": true, "VAV-2": true, "RTU-1": false }));
   actions.length = 0;
   clear.listeners.click();
   assert.equal(search.value, "");

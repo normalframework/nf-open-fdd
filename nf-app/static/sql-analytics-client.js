@@ -138,10 +138,36 @@
   }
 
   /** A client calling `call(args) -> hook answer`; the answer's `result` is decoded back to the in-process shapes. */
-  const MEMO_MAX = 32, MEMO_MAX_CHARS = 1000000;   // at most 32 answers, each keyed by a request of at most ~1 M characters
+  const MEMO_MAX = 32, MEMO_MAX_CHARS = 1000000, MEMO_TOTAL_CHARS = 8000000;
+  const HOOK_IN_FLIGHT_MAX = 4;
   function makeClient(call) {
     // identical (kind, grid, specs) calls share one hook run; the promise is cached, a rejection is dropped
     const memo = new Map();
+    let memoChars = 0;
+    const evictMemo = () => {
+      while ((memo.size > MEMO_MAX || memoChars > MEMO_TOTAL_CHARS) && memo.size) {
+        const k = memo.keys().next().value;
+        const p = memo.get(k);
+        memo.delete(k);
+        memoChars -= k.length;
+        if (p && p.catch) p.catch(() => {});
+      }
+    };
+    const clearMemo = () => { memo.clear(); memoChars = 0; };
+    let inFlight = 0;
+    const waitQueue = [];
+    const runHook = (args) => new Promise((resolve, reject) => {
+      const kick = () => {
+        inFlight++;
+        Promise.resolve(call(args)).then(resolve, reject).finally(() => {
+          inFlight--;
+          const next = waitQueue.shift();
+          if (next) next();
+        });
+      };
+      if (inFlight < HOOK_IN_FLIGHT_MAX) kick();
+      else waitQueue.push(kick);
+    });
     const run = (kind, g, specs) => {
       const args = { tool: "sql_grid", kind, grid: JSON.stringify(encodeGrid(g)) };
       if (specs) args.specs = JSON.stringify(kind === "runtime" || kind === "motor" ? plainRuntimeSpecs(Array.from(g.t), specs) : specs);
@@ -151,14 +177,17 @@ ${args.specs || ""}`;
       const hit = memo.get(key);
       if (hit) { memo.delete(key); memo.set(key, hit); return hit.then(decodeCopy(kind)); }
       const p = (async () => {
-        const ans = await call(args);
+        const ans = await runHook(args);
         if (!ans || !ans.ok) throw new Error(`SQL analytics (${kind}) failed: ${(ans && ans.error) || "no answer"}`);
         return ans.result;
       })();
       if (key.length > MEMO_MAX_CHARS) return p.then(decodeCopy(kind));   // a very large request is not kept in memory
       memo.set(key, p);
-      if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value);
-      p.catch(() => { if (memo.get(key) === p) memo.delete(key); });
+      memoChars += key.length;
+      evictMemo();
+      p.catch(() => {
+        if (memo.get(key) === p) { memo.delete(key); memoChars -= key.length; }
+      });
       return p.then(decodeCopy(kind));
     };
     // cache the raw JSON-shaped result; decode a fresh copy per caller (JSON round trip: the answer is JSON, and vm sandboxes lack structuredClone)
@@ -171,6 +200,7 @@ ${args.specs || ""}`;
       boxPlot: (g, opts) => run("boxplot", g, [{ series: opts.series, proofs: opts.proofs || [], use_filter: opts.useFilter !== false, per_series: opts.perSeries, total: opts.total }]),
       econ: (g) => run("econ", g),
       bas: (g) => run("bas", g),
+      clearMemo,
     };
   }
 
@@ -209,10 +239,15 @@ ${args.specs || ""}`;
     })();
   }
 
-  const api = { plainRuntimeSpecs, encodeGrid, decodeGrid, checkSpecs, LIMITS, encodeResult, decodeResult, makeClient, hookCall };
+  const api = { plainRuntimeSpecs, encodeGrid, decodeGrid, checkSpecs, LIMITS, MEMO_MAX, MEMO_TOTAL_CHARS, HOOK_IN_FLIGHT_MAX,
+    encodeResult, decodeResult, makeClient, hookCall };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else {
     root.ofddSqlAnalyticsWire = api;
-    if (!root.ofddSqlAnalytics && typeof root.api === "function") root.ofddSqlAnalytics = makeClient(hookCall);
+    if (!root.ofddSqlAnalytics && typeof root.api === "function") {
+      const client = makeClient(hookCall);
+      root.ofddSqlAnalytics = client;
+      root.ofddSqlAnalyticsWire.clearMemo = () => client.clearMemo();
+    }
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);

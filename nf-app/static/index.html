@@ -37,6 +37,8 @@
 <script defer src="schedule.js"></script>
 <script defer src="zone-band.js"></script>
 <script defer src="occupancy.js"></script>
+<script defer src="occupancy-schedule-grid.js"></script>
+<script defer src="occupancy-schedule-grid-ui.js"></script>
 <script defer src="runtime-defaults.js"></script>
 <script defer src="rcx.js"></script>
 <script defer src="plot-spec-data.js"></script>
@@ -94,7 +96,7 @@
     <section class="panel" id="overviewOccupancy" hidden></section>
     <div id="overviewRcx" hidden>
       <section class="panel" id="rcxHead">
-        <h2>Retro-commissioning <span class="hint" id="rcxHint">plant, run hours and zone temperatures · more plots are on Analytics</span></h2>
+        <h2>Site status <span class="hint" id="rcxHint">fleet KPIs, run hours and zone temperatures · deeper plots are on Analytics</span></h2>
         <div class="rcx-controls">
           <button class="btn" id="rcxAhuOn" type="button" aria-pressed="false" title="Only times the feeding AHU's fan is running">AHU on</button>
           <button class="btn" id="rcxMore" type="button">More analytics</button>
@@ -143,7 +145,7 @@
   <!-- Charts: pick one; only that chart's points are fetched (resampled by NF) -->
   <section class="tab" id="tab-charts">
     <section class="panel">
-      <h2>Charts <span class="hint">one at a time · each loads only its own points, averaged on the NF box</span></h2>
+      <h2>Trend charts <span class="hint">explore one equipment at a time · each loads only its own points, averaged on the NF box</span></h2>
       <div class="gallery" id="gallery"></div>
     </section>
     <section class="panel">

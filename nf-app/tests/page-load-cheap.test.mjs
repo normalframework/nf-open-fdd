@@ -83,3 +83,33 @@ test("memo: each caller gets its own copy (mutating one answer leaves the next h
 test("mapPool: a rejection from one item rejects the call", async () => {
   await assert.rejects(paging.mapPool([1, 2, 3], 2, async (x) => { if (x === 2) throw new Error("boom"); return x; }), /boom/);
 });
+
+test("sql_grid client: at most HOOK_IN_FLIGHT_MAX hook calls run at once", async () => {
+  let live = 0, peak = 0;
+  let release = () => {};
+  const gate = new Promise((ok) => { release = ok; });
+  const c = wire.makeClient(async () => {
+    live++; peak = Math.max(peak, live);
+    await gate;
+    live--;
+    return { ok: true, result: {} };
+  });
+  const g = (k) => ({ t: [0, 300000, 600000], cols: { [k]: [1, 2, 3] } });
+  const ps = [c.econ(g("a")), c.bas(g("b")), c.zoneBand(g("c"), { bucketSeconds: 300, minZones: 5 }),
+    c.econ(g("d")), c.bas(g("e")), c.zoneBand(g("f"), { bucketSeconds: 900, minZones: 5 })];
+  await new Promise((ok) => setTimeout(ok, 30));
+  assert.ok(peak <= wire.HOOK_IN_FLIGHT_MAX, `peak ${peak}`);
+  release();
+  await Promise.all(ps);
+});
+
+test("sql_grid client: memo clear drops cached answers", async () => {
+  let calls = 0;
+  const c = wire.makeClient(async () => { calls++; return { ok: true, result: { n: calls } }; });
+  await c.econ(grid());
+  await c.econ(grid());
+  assert.equal(calls, 1);
+  c.clearMemo();
+  await c.econ(grid());
+  assert.equal(calls, 2);
+});

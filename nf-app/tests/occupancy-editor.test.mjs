@@ -1,5 +1,4 @@
-// The Overview occupancy editor must render without throwing, and its day-row
-// controls must use the calendar field names (occupied / start / end).
+// The Overview occupancy editor must render without throwing, and use the weekly schedule grid.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,7 +19,7 @@ function el(tag) {
     checked: false,
     disabled: false,
     id: "",
-    classList: { add() {}, remove() {} },
+    classList: { add() {}, remove() {}, toggle() {} },
     setAttribute() {},
     addEventListener() {},
     append(...nodes) {
@@ -77,14 +76,14 @@ function setup({ engine = "", apps = null } = {}) {
       },
     },
   });
-  for (const f of ["zone-band.js", "occupancy.js", "occupancy-editor.js"]) {
+  for (const f of ["zone-band.js", "occupancy.js", "occupancy-schedule-grid.js", "occupancy-schedule-grid-ui.js", "occupancy-editor.js"]) {
     vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
   }
   ctx.ofddTuning = { callHook: async () => { calls.hook++; return { ok: true, source: "default", calendar: null, active: {} }; } };
   return { host, ctx, calls };
 }
 
-test("Overview occupancy editor draws a calendar without throwing on .disabled", async () => {
+test("Overview occupancy editor draws the schedule grid without throwing", async () => {
   const { host, ctx } = setup();
   await assert.doesNotReject(() => ctx.ofddOccupancyEditor.render({
     site: "acme",
@@ -92,16 +91,12 @@ test("Overview occupancy editor draws a calendar without throwing on .disabled",
     onChange: () => {},
   }));
   const nodes = walk(host);
-  const occupied = nodes.filter((n) => n.type === "checkbox");
-  const times = nodes.filter((n) => n.type === "time");
-  assert.equal(occupied.length, 7, "one Occupied checkbox per day");
-  assert.equal(times.length, 14, "start and end time inputs per day");
-  assert.equal(occupied.filter((n) => n.checked).length, 7, "Mon-Sun occupied by default (weekends 09:00-13:00)");
+  assert.ok(nodes.some((n) => n.id === "occGridHost"), "weekly grid host");
+  assert.ok(nodes.some((n) => (n.className || "").includes("occ-grid") || (n.id === "occGridHost" && (n.children || []).length)), "grid mounted");
   assert.ok(nodes.some((n) => /58/.test(String(n.textContent))), "default calendar is 58 h/week");
-  assert.ok(occupied.every((n) => n.disabled === false), "inputs stay enabled after the first draw");
   const src = readFileSync(new URL("occupancy-editor.js", dir), "utf8");
-  assert.match(src, /\["occupied", "checkbox"\]/);
-  assert.doesNotMatch(src, /\["occupancy_status", "checkbox"\]/);
+  assert.doesNotMatch(src, /\["occupied", "checkbox"\]/);
+  assert.match(src, /occGridHost/);
 });
 
 const appsWith = (opts) => ({ applications: [{ id: "open-fdd", options: Object.entries(opts).map(([name, v]) => ({ name, value: { string: v } })) }] });
@@ -125,6 +120,7 @@ test("DuckDB build without Timescale: the calendar is the schedule app option, r
   assert.deepEqual(shown.zone_band, { lo_c: 20, hi_c: 24 });
   assert.ok(nodes.find((n) => n.id === "occSave").hidden && nodes.find((n) => n.id === "zbSave").hidden, "no Save: read only");
   assert.match(statusOf(nodes).textContent, /Using the `schedule` app option/);
+  assert.ok(nodes.some((n) => /viewer credentials/.test(String(n.textContent))), "DuckDB save path documented in the hint");
   assert.deepEqual(env.ctx.ofddOccCalendars.acme.days.sat.occupied, false, "the charts follow the option");
 });
 

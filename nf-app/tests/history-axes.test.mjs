@@ -61,6 +61,13 @@ test("the picked list is capped and duplicates are ignored", () => {
   assert.equal(H.addPoint(H.removePoint(list, "p3"), "extra").error, "");
 });
 
+test("more than four units fold onto one combined axis", () => {
+  const axes = H.groupAxes([e("a", "a"), e("b", "b"), e("c", "c"), e("d", "d"), e("x", "e")]);
+  assert.equal(axes.length, 4);
+  assert.equal(axes[3].label, "combined units");
+  assert.equal(axes[3].entries.length, 2);
+});
+
 test("same-named points get the equipment label, then (n); suffixes are per series index", () => {
   const ent = (uuid, equip, unit) => ({ uuid, name: "Zone temp", equip, unit, binary: false });
   const named = H.uniqueNames([ent("a", "VAV-3", "°F"), ent("b", "VAV-4", "°F"), { uuid: "c", name: "Other", equip: "VAV-3", unit: "%" }]);

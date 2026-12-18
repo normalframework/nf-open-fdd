@@ -324,7 +324,7 @@
     motor.signals.forEach((role, i) => {
       rcxView({
         id: `weekly-${motor.id}${i ? "-cmd" : ""}`,
-        group: motor.group,
+        group: motor.group, tabHidden: true,
         title: `Weekly runtime: ${motor.title}${motor.signals.length > 1 ? ` (${role.endsWith("_status") ? "status" : "command"})` : ""}`,
         kinds: motor.kinds, scope: "site", hours: 672, fine: true,
         roles: { required: [role], optional: ["outdoor_air_intake_temperature", ...motor.signals.filter((r) => r !== role)] },
@@ -407,9 +407,13 @@
       b.push(...mine);
     }
     const series = new Map(), skipped = [];
-    for (const batch of batches) {
+    const runBatch = async (batch) => {
       const sub = { t: g.t, cols: Object.fromEntries(batch.map((p) => [p.col, g.cols[p.col]])) };
-      const res = await ctx.sqlAnalytics.motor(sub, batch.map((p) => ({ key: p.col, equip: `e${p.i}`, role: p.role, motor: p.col, weeks: weeksFor(eqs[p.i]) })));
+      return ctx.sqlAnalytics.motor(sub, batch.map((p) => ({ key: p.col, equip: `e${p.i}`, role: p.role, motor: p.col, weeks: weeksFor(eqs[p.i]) })));
+    };
+    const pool = globalThis.OfddPaging && globalThis.OfddPaging.mapPool;
+    const batchAns = pool ? await pool(batches, 3, runBatch) : await Promise.all(batches.map(runBatch));
+    for (const res of batchAns) {
       for (const r of res.rows) {
         const key = `${r.equip}|${r.family}`;
         if (!series.has(key)) series.set(key, { eq: eqs[Number(r.equip.slice(1))], family: r.family, signal: r.signal, weeks: new Map() });
@@ -470,11 +474,13 @@
     const shown = () => rows.filter((r) => !r.b.hidden);
     search.addEventListener("input", () => {
       const q = String(search.value || "").trim().toLowerCase();
+      const selected = {};
       for (const r of rows) {
         const match = !q || r.it.name.toLowerCase().includes(q);
         r.b.hidden = !match;
-        if (hl) set(r.it.name, match);          // the filter decides which zones are drawn
+        selected[r.it.name] = match;
       }
+      if (hl && chart && chart.setOption) chart.setOption({ legend: { selected } });
     });
     if (hl) {
       all.addEventListener("click", () => {
