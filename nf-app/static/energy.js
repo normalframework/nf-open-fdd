@@ -495,6 +495,13 @@
           const eq = ctx.equips[0];
           if (source === "electric_energy" && ctx.first(eq, "electric_power")) { el.textContent = "Shown by the kW view of this meter."; return "Covered by the kW view."; }
           const pt = source === "kw" ? ctx.first(eq, "electric_power") : ctx.first(eq, "electric_energy");
+          const leg = globalThis.rcxPresetMath && globalThis.rcxPresetMath.isMeterLeg;
+          if (leg && leg(eq, pt)) {
+            el.textContent = "Per-phase or leg register hidden; use the equipment total meter.";
+            const card = el.closest && el.closest(".rcx-card");
+            if (card) /** @type {HTMLElement} */ (card).hidden = true;
+            return "Submeter leg hidden.";
+          }
           const data = await loadMeter(ctx, pt, source, siteRefOf(eq));
           if (!data.electric_energy.length) { el.textContent = noteNoData(ctx, pt); return noteNoData(ctx, pt); }
           return build(ctx, el, eq, data);
@@ -660,9 +667,13 @@
     roles: { required: [], optional: ["electric_power", "electric_energy"] }, scope: "site", hours: 2160,
     render: async (el, ctx) => {
       const meters = [];
+      const leg = globalThis.rcxPresetMath && globalThis.rcxPresetMath.isMeterLeg;
+      const tier = globalThis.rcxPresetMath && globalThis.rcxPresetMath.meterTier;
       for (const eq of ctx.equips) {
         const m = meterPoint(ctx, eq);
         if (!m) continue;
+        if (leg && leg(eq, m.pt)) continue;
+        if (tier && tier(eq) === "other" && !/\btotal\b/i.test(`${eq.name} ${(eq.rec?.attrs?.dis) || ""} ${m.pt.dis || ""}`)) continue;
         const d = await loadMeter(ctx, m.pt, m.source, siteRefOf(eq));
         if (d.electric_energy.length) meters.push({ name: eq.name, monthly: d.monthly });
       }

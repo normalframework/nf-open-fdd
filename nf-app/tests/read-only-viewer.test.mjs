@@ -68,16 +68,17 @@ test("version.js hands the schema hook's settings to the page, and null when the
 test("a tab opened before the model is loaded draws nothing and does not fail", () => {
   const p = page([...SHELL, "app-core.js"]);
   assert.equal(p.get("model"), null);
-  for (const tab of ["overview", "charts", "fdd", "model"]) assert.doesNotThrow(() => p.get("renderTab")(tab));
+  for (const tab of ["fdd", "analytics", "charts", "config", "model"]) assert.doesNotThrow(() => p.get("renderTab")(tab));
 });
 
-test("Run, Tune and stored history are not offered or requested without a login", () => {
+test("Run, Tune and Config stay behind login; read-only viewers may call the read-only history hook", () => {
   const html = text("index.html"), app = text("app.js");
   for (const id of ["fddRunNow", "fddTuneOpen"]) assert.match(html, new RegExp(`class="btn needs-login" id="${id}"`));
+  assert.match(html, /data-tab="config"[^>]*needs-login/);
   assert.match(text("base.css"), /\.read-only-view \.needs-login \{ display: none; \}/);
   assert.match(app, /async function runFddNow\(\) \{\n {2}if \(viewerReadOnly\) return;/);
   assert.match(app, /if \(!viewerReadOnly\) ofddTuning\.renderInline\(/);
-  assert.ok(app.indexOf("if (viewerReadOnly) {     // the history hook") < app.indexOf("/hooks/history`"), "the check comes before the request");
+  assert.ok(!app.includes("stored history needs a login"), "Timescale history is available on the read-only dashboard");
 });
 
 const CALENDAR = { ...occupancy.defaultCalendar("America/Chicago") };
@@ -85,7 +86,7 @@ test("schema hook settings: checked display options only; a connection or a misp
   const logs = [], secret = "s3cret-pw";
   const answer = await schema.handle({ sdk: { logEvent: (m) => logs.push(m) }, loadDuckdb, config: { engine: "duckdb", timezone: "America/Chicago", weather: "false",
     assumeSingleFeeder: secret, schedule: JSON.stringify(CALENDAR), latitude: "41.0", bacnet: secret } });
-  assert.deepEqual(Object.keys(answer.settings).sort(), ["calendars", "schedule", "timescale", "timezone", "weather"]);
+  assert.deepEqual(Object.keys(answer.settings).sort(), ["calendars", "engine", "schedule", "timescale", "timezone", "weather"]);
   assert.equal(answer.settings.timescale, false);
   assert.equal(answer.settings.timezone, "America/Chicago");
   assert.equal(JSON.parse(answer.settings.schedule).timezone, "America/Chicago");

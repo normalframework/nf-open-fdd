@@ -80,20 +80,20 @@ test("weekly bucketing in the site zone: DST weeks keep the calendar's hours; a 
   assert.ok(Math.abs(weeks.get(ks[1]).inHours - 58) < 1e-6, "a full always-on week: 58 h in schedule");
 });
 
-test("Overview: the weekly runtime chart shows with an AHU / fan and is hidden without one", () => {
+test("Analytics: daily AHU runtime panel plans with an AHU / fan", () => {
   const ctx = vm.createContext({ console, URLSearchParams, TextDecoder, Intl, localStorage: { getItem: () => "si" } });
   ctx.FAULT_LANE = {}; ctx.pickWindow = () => 3600; ctx.ofddChart = () => ({}); ctx.ofddRender = () => {};
-  for (const f of ["units.js", "paging.js", "nf.js", "model.js", "fdd.js", "schedule.js", "occupancy.js", "charts.js", "rcx.js", "motor-roles.js", "plot-spec-data.js", "fdd-plots.js", "rcx-overview.js", "rcx-presets.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
+  for (const f of ["units.js", "paging.js", "nf.js", "model.js", "fdd.js", "schedule.js", "occupancy.js", "charts.js", "rcx.js", "motor-roles.js", "plot-spec-data.js", "fdd-plots.js", "rcx-overview.js", "rcx-presets.js", "energy.js", "dashboard-ia.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
   const plan = (filter) => {
     const { records, points } = dashboardModel({ plant: "full" });
     const keep = records.filter(filter), ids = new Set(keep.filter((r) => r.pointType === "EQUIPMENT").map((r) => r.attrs.id));
     const pts = points.filter((p) => !p.attrs.equipRef || ids.has(p.attrs.equipRef));
     const model = { sites: keep.filter((r) => r.pointType === "SITE"), equips: keep.filter((r) => r.pointType === "EQUIPMENT"), devices: [], points: pts.map(vm.runInContext("toPoint", ctx)) };
-    return new Set(Array.from(vm.runInContext("rcxPlan", ctx)(model.equips, model, catalog, { tab: "rcx", single: false }).ready, (x) => x.view.id));
+    return new Set(Array.from(vm.runInContext("rcxPlan", ctx)(model.equips, model, catalog, { tab: "analytics", single: false }).ready, (x) => x.view.id));
   };
-  assert.ok(plan(() => true).has("motor-weekly"));
+  assert.ok(plan(() => true).has("ahu-runtime-daily"));
   const noAhu = plan((r) => !(r.pointType === "EQUIPMENT" && /^AHU/.test(r.attrs.id)));
-  assert.ok(![...noAhu].some((id) => /^weekly-fan/.test(id)), "legacy per-AHU weekly charts stay off the Overview");
+  assert.ok(![...noAhu].some((id) => /^weekly-fan/.test(id)), "legacy weekly motor charts stay hidden");
 });
 test("a shift that wraps into the next day's shift is rejected (no double-counted hours)", () => {
   const days = { mon: { occupied: true, start: "22:00", end: "10:00" }, tue: { occupied: true, start: "06:00", end: "18:00" },

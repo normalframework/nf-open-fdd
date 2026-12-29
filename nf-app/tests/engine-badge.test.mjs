@@ -9,7 +9,7 @@ test("the DuckDB build page names DuckDB and does not ship a WASM engine", () =>
   const build = JSON.parse(readFileSync(new URL("../static/engine-build.json", import.meta.url), "utf8"));
   assert.equal(build.id, "duckdb");
   assert.equal(build.library, "@duckdb/node-api");
-  assert.match(html, /id="engineBuild"[^>]*>DuckDB backend</);
+  assert.match(html, /id="engineBuild"[^>]*>Engine…</, "the shell shows a neutral label until the schema probe resolves the runtime engine");
   assert.doesNotMatch(html, /DuckDB build|Timescale build|>Lite<|>Full</);
   const version = readFileSync(new URL("../../shared/static/version.js", import.meta.url), "utf8");
   assert.ok(version.indexOf("whenAuthReady") < version.indexOf("hooks/schema"), "schema runs after auth");

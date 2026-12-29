@@ -471,10 +471,11 @@
     }
     return {
       backgroundColor: "transparent", title: { text: title },
-      tooltip: { trigger: "axis", valueFormatter: (v) => (finite(v) ? String(+v.toFixed(2)) : "") },
+      tooltip: { trigger: "axis", confine: true, position: (pt) => (pt && pt[1] < 80 ? { top: 8, left: pt[0] } : undefined),
+        valueFormatter: (v) => (finite(v) ? String(+v.toFixed(2)) : "") },
       legend: { show: false, data: legend.map((l) => l.name) },       // the legend is the HTML one below the plot
       zoneLegend: legend.sort((a, b) => a.rank - b.rank),              // rogue above p90, rogue below p10, then the rest (A-Z)
-      grid: { left: 56, right: 24, top: 44, bottom: 56 },
+      grid: { left: 56, right: 24, top: 52, bottom: 64 },
       xAxis: { type: "time" }, yAxis: { type: "value", name: yTitle || "", scale: true }, series,
     };
   }
@@ -630,7 +631,8 @@
         if (s.pct != null) rows.push({ equipment_id: labelOf(w.eq), label: labelOf(w.eq), value: s.pct });
         tot.inBand += s.inBand; tot.below += s.below; tot.above += s.above;
       }
-      const [a, b] = frames(el, 2, [Math.max(260, 40 * rows.length + 100), 320]);
+      const barH = Math.max(280, 42 * rows.length + 110);
+      const [a, b] = frames(el, 2, [barH, 300]);
       const okA = draw(a, ctx, rankingBarsOption(rankComfort(rows), { title: "Comfort — % of time in band (worst first)", worstFirst: true, suffix: " %", xTitle: "% in band" }), "rcx_zone_comfort_rank");
       draw(b, ctx, comfortDonutOption([
         { label: "In band", value: tot.inBand }, { label: "Too warm", value: tot.above }, { label: "Too cool", value: tot.below },
@@ -678,9 +680,50 @@
       // HTML legend beside the plot (the motor-weekly pattern): hover / click highlights a zone, the search box narrows the drawn zones
       const mount = globalThis.rcxOverviewMath && globalThis.rcxOverviewMath.mountMotorLegend;
       if (mount && typeof document !== "undefined") mount(el, chart, option.zoneLegend, document, { mode: "highlight" });
-      ctx.kpi({ id: "rogue-zones", label: "Rogue zones", value: String(rogue.above.length + rogue.below.length), sub: `${rogue.above.length} above p90 · ${rogue.below.length} below p10${ctx.ahuOn ? " · while AHU on" : ""}`, order: 30, tone: rogue.above.length + rogue.below.length ? "warn" : "ok" });
       return `${zones.length} zones · band = ${ZONE_P_LO * 100}th–${ZONE_P_HI * 100}th percentile across zones per time step · rogue = beyond the band by >= ${round(ctx.dispDelta(ZONE_ROGUE_MIN_EXCESS_C, TEMP).value, 1)} ${ctx.dispDelta(0, TEMP).unit} on the same side for >= ${ZONE_ROGUE_MIN_SHARE * 100} % of samples (worst ${ZONE_ROGUE_TOP} per side): `
         + `${rogue.above.length ? `above: ${rogue.above.map((r) => r.label).join(", ")}` : "none above"}; ${rogue.below.length ? `below: ${rogue.below.map((r) => r.label).join(", ")}` : "none below"}${filt.note()}`;
+    },
+  });
+
+  /** Rogue zone names for Fault Detection (clickable list); the percentile band chart stays on Analytics. */
+  rcxView({
+    id: "fdd-rogue-zones", group: "Fault detection", title: "Rogue zones", tab: "fdd", fleet: true,
+    kinds: [], scope: "site", minEquips: 1, hours: 168, wide: true,
+    roles: { required: ["zone_air_temperature"], optional: [] },
+    render: async (el, ctx) => {
+      const want = ctx.equips.map((eq) => ({ eq, y: ctx.first(eq, "zone_air_temperature") }));
+      const { data, step, windowSec } = await load(ctx, want.map((w) => w.y));
+      const filt = ahuFilter(ctx, windowSec);
+      const zones = [];
+      for (const w of want) zones.push({ id: w.eq.id, label: labelOf(w.eq), w, arr: await filt.keep(w.eq, data.get(w.y.uuid) || []) });
+      const t = [...new Set(zones.flatMap((z) => z.arr.map(([x]) => Math.floor(x / step) * step)))].sort((a, b) => a - b);
+      if (zones.length < ZONE_BAND_MIN_ZONES || !t.length) {
+        el.innerHTML = `<p class="sub">Need at least ${ZONE_BAND_MIN_ZONES} zones with history for rogue detection.</p>`;
+        return filt.note();
+      }
+      if (!ctx.sqlAnalytics || !ctx.sqlAnalytics.zoneBand) throw new Error("SQL analytics engine unavailable (ctx.sqlAnalytics.zoneBand)");
+      const cols = {};
+      zones.forEach((z, i) => {
+        const idx = new Map(t.map((x, j) => [x, j]));
+        const v = t.map(() => null);
+        for (const [x, val] of z.arr) v[idx.get(Math.floor(x / step) * step)] = val;
+        cols[`z${i}`] = v;
+      });
+      const byT = new Map((await ctx.sqlAnalytics.zoneBand({ t, cols }, { bucketSeconds: step / 1e3, minZones: ZONE_BAND_MIN_ZONES })).map((r) => [r.t, r]));
+      const pick = (k) => t.map((x) => { const r = byT.get(x); return r && r[k] != null ? r[k] : null; });
+      const rogue = pickRogueZones(zones, { lo: pick("p10"), hi: pick("p90") });
+      const rogueNames = [...rogue.above.map((r) => `${r.label} (warm)`), ...rogue.below.map((r) => `${r.label} (cool)`)];
+      const kpiHost = document.createElement("div");
+      kpiHost.className = "kpis";
+      el.replaceChildren(kpiHost);
+      kpiHost.innerHTML = rcxKpiHtml([{
+        id: "rogue-zones", label: "Rogue zones", clickable: !!rogueNames.length,
+        value: String(rogue.above.length + rogue.below.length),
+        sub: `${rogue.above.length} above p90 · ${rogue.below.length} below p10${ctx.ahuOn ? " · while AHU on" : ""}${rogueNames.length ? " · click for names" : ""}`,
+        detail: rogueNames.join(", "), order: 30, tone: rogue.above.length + rogue.below.length ? "warn" : "ok",
+      }]);
+      wireRcxKpis(kpiHost);
+      return `${rogue.above.length ? `above: ${rogue.above.map((r) => r.label).join(", ")}` : "none above"}; ${rogue.below.length ? `below: ${rogue.below.map((r) => r.label).join(", ")}` : "none below"}${filt.note()}`;
     },
   });
 
@@ -780,7 +823,10 @@
     const doc = el.ownerDocument, add = (parent, child) => { if (parent.appendChild) parent.appendChild(child); return child; };
     const label = add(ctl, doc.createElement("label")), input = add(label, doc.createElement("input")), text = add(label, doc.createElement("span"));
     const note = add(ctl, doc.createElement("span"));
-    input.type = "checkbox"; input.checked = fanOnly; input.id = "rcxBoxFanOnly"; text.textContent = " Only while the fan runs"; note.className = "muted";
+    input.type = "checkbox"; input.checked = fanOnly; input.id = "rcxBoxFanOnly";
+    text.textContent = " Filter to fan running";
+    label.title = "Only include samples while the feeding AHU fan is running (or this AHU's own fan)";
+    note.className = "muted";
     if (input.addEventListener) input.addEventListener("change", () => onChange(!!input.checked));
     return { chart, note, input };
   }
@@ -791,7 +837,7 @@
    */
   function boxPreset({ id, group = "VAV", title, boxTitle, roles, pick, kind, what, noteExtra = "", kinds = ZONES, own = false }) {
     rcxView({
-      id, group, title, kinds, scope: "site", minEquips: 1, hours: 168, roles,
+      id, group, title, kinds, scope: "site", minEquips: 1, hours: 168, wide: true, roles,
       render: async (el, ctx) => {
         const want = ctx.equips.map((eq) => ({ eq, ...(pick(ctx, eq) || {}) })).filter((w) => w.p);
         if (!want.length) return what.none;
@@ -885,8 +931,8 @@
   ahuBox("ahu_mats", "AHU — all MATs (box per AHU)", "Mixed air temperature", "mixed_air_temperature", "temp", "AHU mixed air temperature");
   ahuBox("ahu_rats", "AHU — all RATs (box per AHU)", "Return air temperature", "return_air_temperature", "temp", "AHU return air temperature");
   ahuBox("ahu_dampers", "AHU — OA dampers (box per AHU)", "Outdoor air damper position", "outdoor_air_intake_damper_position_command", "pct", "AHU outdoor air damper position");
-  timeseriesPreset({ id: "fan_speeds", group: "Air handlers", title: "AHU — fan speeds / cmds (timeseries)", kinds: AIR, role: "supply_fan_command" });
-  timeseriesPreset({ id: "duct_static_ts", group: "Air handlers", title: "AHU — duct static + setpoint (timeseries)", kinds: AIR, role: "discharge_air_static_pressure", overlay: "discharge_air_static_pressure_setpoint", rules: ["FC1", "AHU-DUCTHI"] });
+  timeseriesPreset({ id: "fan_speeds", group: "Air handlers", title: "AHU — fan speeds / cmds (timeseries)", kinds: AIR, role: "supply_fan_command", rules: ["PID-HUNT-1"] });
+  timeseriesPreset({ id: "duct_static_ts", group: "Air handlers", title: "AHU — duct static + setpoint (timeseries)", kinds: AIR, role: "discharge_air_static_pressure", overlay: "discharge_air_static_pressure_setpoint", rules: ["FC1", "AHU-DUCTHI", "PID-HUNT-1"] });
 
   rcxView({
     id: "duct_static_box", group: "Air handlers", title: "AHU — duct static, fan on (box)",
@@ -923,6 +969,43 @@
   timeseriesPreset({ id: "chw_temps_ts", group: "Plant", title: "Chiller — CHW supply / return / ΔT (timeseries)", kinds: CHW, role: "supply_chilled_water_temperature", ret: "return_chilled_water_temperature", rules: ["CHW-1"] });
   timeseriesPreset({ id: "cw_temps_ts", group: "Plant", title: "Tower / CW — supply / return / ΔT (timeseries)", kinds: [...CHW, "cooling_tower"], role: "supply_condenser_water_temperature", ret: "return_condenser_water_temperature" });
 
+  /** Haystack dis / equip name text for meter heuristics (no site-specific ids). */
+  function meterText(eq, p) {
+    return `${labelOf(eq)} ${p ? (p.dis || p.name || "") : ""}`.toLowerCase();
+  }
+  /** Skip eGauge-style legs and per-phase registers when a total or equipment summary exists. */
+  function isMeterLeg(eq, p) {
+    const t = meterText(eq, p);
+    if (/\btotal\b|\bwhole\b|\bbuilding\b|\bbldg\b/.test(t)) return false;
+    return /\b(l1|l2|l3|leg\s*\d|phase\s*[abc]|[^a-z]amp|power\s*factor|\bpf\b|quality)\b/.test(t);
+  }
+  function meterTier(eq) {
+    const t = meterText(eq, null);
+    if (/\bsolar|\bpv\b|photovoltaic/.test(t)) return "solar";
+    if (/\brtu|rooftop/.test(t)) return "rtu";
+    if (/\bbuilding|\bbldg\b|\bsite\b|\bmain\b|\bwhole\b/.test(t)) return "building";
+    return "other";
+  }
+  /** One register per equip when possible; prefer totals and rtu/solar/building buckets over leg registers. */
+  function pickMeterSources(sources, gas) {
+    if (gas) return sources;
+    const filtered = sources.filter((s) => !isMeterLeg(s.eq, s.p));
+    const pool = filtered.length ? filtered : sources;
+    const tiers = new Set(["rtu", "solar", "building"]);
+    const summary = pool.filter((s) => tiers.has(meterTier(s.eq)) || /\btotal\b/.test(meterText(s.eq, s.p)));
+    const use = summary.length ? summary : pool.filter((s) => meterTier(s.eq) !== "other");
+    const list = use.length ? use : pool;
+    const byEquip = new Map();
+    for (const s of list) {
+      const prev = byEquip.get(s.eq.id);
+      if (!prev) { byEquip.set(s.eq.id, s); continue; }
+      if (prev.rate && !s.rate) byEquip.set(s.eq.id, s);
+      else if (!prev.rate && s.rate) continue;
+      else if (/\btotal\b/.test(meterText(s.eq, s.p))) byEquip.set(s.eq.id, s);
+    }
+    return [...byEquip.values()];
+  }
+
   // Metering: monthly energy vs degree days. The catalog has electric roles only; gas meters
   // are found by their Haystack markers (gas + energy/volume/flow) on the meter equip.
   async function meterRender(el, ctx, kind) {
@@ -943,6 +1026,8 @@
       }
     }
     if (!sources.length) return gas ? "No gas meter point (tags: point + gas + energy/volume/flow) on these equips." : "No kWh or kW point on these equips.";
+    const picked = pickMeterSources(sources, gas);
+    sources.splice(0, sources.length, ...picked);
     const oat = wx(sources[0].eq);
     if (!oat) return "No outdoor-air temperature (weather_service_air_temperature / outdoor_air_intake_temperature) for degree days.";
     const windowSec = 86400;                       // daily buckets
@@ -970,7 +1055,7 @@
       title: `${gas ? "Gas per month vs HDD" : "Electric kWh per month vs CDD"} (base ${baseDisp} ${ctx.dispUnit(TEMP)})`,
       ddLabel: `${dd.toUpperCase()} (${ddUnit}, base ${baseDisp})`, energyYTitle: `${gas ? "gas" : "electric"}${unit ? ` (${unit}${sources.some((s) => s.rate) && gas ? "/day" : ""})` : ""}`, fit,
     }), gas ? "rcx_meter_gas_hdd" : "rcx_meter_elec_cdd");
-    return ok ? `${rows.length} month(s) (partial months included) · ${sources.length} meter point(s) summed${fit ? ` · R² ${round(fit.r2, 2)}` : ""}` : "No month has both energy and outdoor-air history in this window.";
+    return ok ? `${rows.length} month(s) (partial months included) · ${sources.length} meter register(s) (totals / RTU / solar / building; per-phase legs excluded)${fit ? ` · R² ${round(fit.r2, 2)}` : ""}` : "No month has both energy and outdoor-air history in this window.";
   }
 
   rcxView({
@@ -988,6 +1073,7 @@
 
   globalThis.rcxPresetMath = {
     DEGREE_DAY_BASE_C, COMFORT_LO_C, COMFORT_HI_C, COMFORT_SP_HALF_C, defaultBand, siteBand, spHalfWidth, comfortStats, rankComfort, resetFit, pairSeries, bucketMap, fanOn: rcxFanOn,
+    isMeterLeg, meterTier, pickMeterSources,
     stuckStats, stuckVerdict, rogueVavRows, vavVerdictLabel, pickRogueZones, ahuFilter, vavBoxNote,
     ROGUE: { OPEN_PCT: ROGUE_OPEN_PCT, CLOSED_PCT: ROGUE_CLOSED_PCT, SHARE: ROGUE_SHARE, MIN_SAMPLES: ROGUE_MIN_SAMPLES },
     ZONE_BAND: { P_LO: ZONE_P_LO, P_HI: ZONE_P_HI, MIN_ZONES: ZONE_BAND_MIN_ZONES, ROGUE_TOP: ZONE_ROGUE_TOP, ROGUE_MIN_SHARE: ZONE_ROGUE_MIN_SHARE, ROGUE_MIN_EXCESS_C: ZONE_ROGUE_MIN_EXCESS_C },

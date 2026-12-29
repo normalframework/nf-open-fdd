@@ -27,7 +27,7 @@ function load(seriesData = {}) {
     ofddRender: (chart, option, name) => { chart.rendered = { option, name }; ctx.last = chart; },
   });
   ctx.units = "imperial";
-  for (const f of ["units.js", "model.js", "fdd.js", "rcx.js", "plot-spec-data.js", "fdd-view.js", "fdd-plots.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
+  for (const f of ["units.js", "model.js", "fdd.js", "rcx.js", "plot-spec-data.js", "fdd-view.js", "fdd-plots.js", "dashboard-ia.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
   ctx.calls = calls;
   ctx.get = (name) => vm.runInContext(name, ctx);
   return ctx;
@@ -44,8 +44,9 @@ test("views register in the right groups with roles that exist in fdd-catalog", 
   assert.equal(by["fdd-oat-meteo"], undefined, "the redundant Weather OAT-METEO chart is gone (the FDD BAS-vs-web chart replaces it)");
   assert.equal(by["fdd-sensor-health"], undefined, "the separate sensor health view is dropped: the four sweep lanes cover it");
   assert.equal(by["fdd-sensor-fault"].group, "Sensors");
-  assert.equal(by["fdd-sensor-fault"].tab, "fdd");
+  assert.equal(by["fdd-sensor-fault"].tab, "analytics");
   assert.equal(by["fdd-sensor-fault"].scope, "site", "one worst-sensor chart for the whole scope, not one huge card per equip");
+  assert.equal(by["fdd-sensor-fault-site"], undefined, "fleet sensor chart lives on Analytics only");
   for (const v of views) for (const r of [...v.roles.required, ...v.roles.optional]) assert.ok(catalog.roles[r], `${v.id}: role ${r} not in catalog`);
   assert.ok(catalog.roles.outdoor_air_intake_damper_position_command);
 });
@@ -325,13 +326,14 @@ test("sensor fault view: with FDD hook results the lanes ARE the hook's timeline
   assert.match(note, /from the FDD hook/);
 });
 
-test("sensor fault view: Analytics shows the worst sensor of the whole site, from the hook's results only", async () => {
+test("sensor fault view: Analytics tab shows the worst sensor of the whole site, from the hook's results only", async () => {
   const a = pt("a", "calm"), b = pt("b", "stuck", { equipRef: "VAV-2" });
   const res = (id, sensor, v) => pt(id, id, { tags: ["fdd", "fault"], latest: { double: v }, rec: { attrs: { ruleRef: "SV-RANGE", sensorRef: sensor, fddSummary: "sensor" } } });
   const hist = Array.from({ length: 6 }, (_, i) => [i * H, 70]);
   const ctx = load({ a: hist, b: hist });
-  const view = ctx.get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault-site");
-  assert.deepEqual([view.tab, view.place, view.fleet], ["rcx", "more", true]);
+  const view = ctx.get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault");
+  assert.equal(view.tab, "analytics");
+  assert.equal(view.wide, true);
   const equips = [{ id: "AHU-1", name: "AHU-1", bound: { discharge_air_temperature: [a] } }, { id: "VAV-2", name: "VAV-2", bound: { zone_air_temperature: [b] } }];
   await view.render({ style: {} }, ctx.rcxContext(view, equips, 24, { points: [a, b, res("ra", "a", 1), res("rb", "b", 5)] }, catalog));
   assert.match(plain(ctx.last.rendered.option).title.text, /stuck \(VAV-2\)/);
@@ -346,7 +348,7 @@ test("sensor fault view: a stuck sensor and an airflow sensor count, by the hour
     rec: { attrs: { ruleRef: rule, sensorRef: sensor, fddFaultHours: String(hours), fddSummary: "sensor", ...extra } } });
   const hist = Array.from({ length: 6 }, (_, i) => [i * H, 70]);
   const ctx = load({ a: hist, b: hist, c: hist });
-  const view = ctx.get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault-site");
+  const view = ctx.get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault");
   const equips = [{ id: "AHU-1", name: "AHU-1", bound: { outdoor_air_intake_temperature: [a] } },
     { id: "VAV-2", name: "VAV-2", bound: { zone_air_temperature: [b], discharge_air_volume_flow_rate: [c] } }];
   const worst = async (points) => { await view.render({ style: {} }, ctx.rcxContext(view, equips, 24, { points: [a, b, c, ...points] }, catalog)); return plain(ctx.last.rendered.option).title; };

@@ -494,17 +494,18 @@ test("RCx ignores superseded range resolutions and failures", async () => {
   ctx.testModel = { sites: [{ name: "Site", attrs: { id: "site-a" } }], equips: [], points: [] };
   vm.runInContext('model = testModel; scope.site = "site-a"', ctx);
 
-  const older = vm.runInContext("renderRcx()", ctx);
+  for (const id of ["anRangeStatus", "anBody", "anRangeControl"]) element(id);
+  const older = vm.runInContext('renderViewTab("analytics")', ctx);
   await new Promise(setImmediate);
-  const newer = vm.runInContext("renderRcx()", ctx);
+  const newer = vm.runInContext('renderViewTab("analytics")', ctx);
   await new Promise(setImmediate);
-  element("rcxRangeStatus").textContent = "new range is loading";
+  element("anRangeStatus").textContent = "new range is loading";
   pending[0].reject(new Error("obsolete failure"));
   await assert.rejects(older, /obsolete failure/);
-  assert.equal(element("rcxRangeStatus").textContent, "new range is loading");
+  assert.equal(element("anRangeStatus").textContent, "new range is loading");
   pending[1].resolve({ resolvedBounds: { fromMs: 0, toMs: 3600e3 } });
   await newer;
-  assert.equal(element("rcxRangeStatus").textContent, "");
+  assert.equal(element("anRangeStatus").textContent, "");
 });
 
 test("rule plot panel is visible while resolving a range and exposes lookup errors", async () => {
@@ -517,19 +518,25 @@ test("rule plot panel is visible while resolving a range and exposes lookup erro
   const ctx = vm.createContext({
     ...sharedFdd(),
     esc: (x) => String(x ?? ""), fddCatalog: null,
-    console, document: { getElementById: element }, location: { pathname: "/apps/static/open-fdd/" },
+    console, URL, document: { getElementById: element },
+    location: { pathname: "/apps/static/open-fdd/", href: "http://mock/apps/static/open-fdd/", hash: "", search: "" },
+    window: { history: { replaceState() {} } },
     idOf: (r) => (r.attrs || {}).id || r.name, has: (p, marker) => (p.tags || []).includes(marker),
     equipLabel: (e) => e.name, chartTimeZone: () => "UTC", resolveSiteTimeZone: () => ({ zone: "UTC" }), getChartRangeState: () => ({ preset: "custom" }),
     renderRangeControl: () => {}, loadCatalog: async () => ({}), equipRules: () => [{ rule: { id: "SV-RANGE", description: "sensor bounds" }, bound: {} }],
     resolveChartSelection: () => new Promise((_resolve, reject) => { rejectRange = reject; }),
+    fddRulePlot: async () => "", rcxResultPoint: () => null,
   });
   for (const f of ["fdd-view.js", "app-core.js", "app.js"]) vm.runInContext(readFileSync(new URL(`../static/${f}`, import.meta.url), "utf8"), ctx, { filename: f });   // shared shell, then the Full tabs
+  ["fddPlotRangeControl", "fddPlotRangeStatus", "fddPlotNote", "fddInputs", "fddDrawerTitle", "fddTuneOpen",
+    "fddPlotPanel", "fddPlot", "fddPlotId", "fddPlotTitle", "fddPlotEquip", "fddPlotVerdict", "fddPlotHours", "fddWhat", "fddSiParams", "fddEpisodes"].forEach((id) => element(id));
   ctx.testModel = { equips: [{ name: "AHU-1", attrs: { id: "AHU-1", siteRef: "site-a" } }],
     points: [{ name: "SAT", equipRef: "AHU-1", siteRef: "site-a", tags: ["his"] }] };
-  vm.runInContext('model = testModel; scope.site = "site-a"', ctx);
+  vm.runInContext('model = testModel; scope.site = "site-a"; fddView.entries = [{ ruleId: "SV-RANGE", equipId: "AHU-1", status: "pass" }]', ctx);
 
+  element("fddPlotPanel");
   const plot = vm.runInContext('showRulePlot("SV-RANGE", "AHU-1").catch((e) => { $("fddPlotNote").textContent = `could not draw: ${e.message}`; })', ctx);
-  await new Promise(setImmediate);
+  for (let i = 0; i < 10 && element("fddPlotRangeStatus").textContent !== "Resolving range…"; i++) await new Promise(setImmediate);
   assert.equal(element("fddPlotPanel").hidden, false);
   assert.equal(element("fddPlotRangeStatus").textContent, "Resolving range…");
   rejectRange(new Error("range lookup failed"));

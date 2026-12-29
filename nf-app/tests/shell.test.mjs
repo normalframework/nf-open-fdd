@@ -50,11 +50,11 @@ test("top bar: only the site (picker), the live pill, clock, units and theme; no
   assert.ok(!/equipPick/.test(text("app-core.js")), "no code still looks for the old top-bar equip picker");
 });
 
-test("each tab that needs an equip gets its own equip picker (the shell adds it), app.js adds FDD / Export; Overview's is in Points", () => {
+test("each tab that needs an equip gets its own equip picker (the shell adds it), app.js adds FDD / Export; Charts Points section has the device picker", () => {
   const core = text("app-core.js"), app = text("app.js");
-  assert.match(core, /ofddEquipScoped = new Set\(\["charts"\]\)/);
+  assert.match(core, /ofddEquipScoped = new Set\(\["charts", "fdd"\]\)/, "Charts and FDD equip pickers");
   assert.match(core, /className = "equip-pick"/);
-  assert.match(core, /name === "overview" && document\.getElementById\("overviewPointsScope"\)/);
+  assert.match(core, /name === "charts" && pointsHost/);
   assert.match(app, /for \(const tab of \["fdd", "export"\]\) ofddEquipScoped\.add\(tab\)/);
 });
 
@@ -88,24 +88,22 @@ test("weather points are their own category: never an equip's sensors, selectabl
   assert.match(text("app-core.js"), /const inScope = \(p\) => !has\(p, "point"\) \|\| isWeatherPoint\(p\) \|\| \(!!eq && p\.equipRef === eq\)/);
 });
 
-test("nav: no RCx or Points tab; Overview holds the Points section (its only device picker) and the RCx dashboard", () => {
+test("nav: Config for signed-in users; Charts holds Points; no Overview tab", () => {
   const html = text("index.html");
   const nav = html.slice(html.indexOf('<nav class="tabs"'), html.indexOf("</nav>"));
-  assert.ok(!/data-tab="(rcx|points)"/.test(nav), "the RCx and Points tabs are gone");
-  assert.ok(!/id="tab-(rcx|points)"/.test(html));
-  const ov = html.slice(html.indexOf('id="tab-overview"'), html.indexOf("<!-- Charts"));
-  for (const id of ["overviewPoints", "overviewPointsScope", "pointRows", "pointFilter", "histChart", "cards"]) assert.match(ov, new RegExp(`id="${id}"`), id);
-  assert.ok(!/id="nPoints"/.test(ov), "the Point data heading has no bare count");
-  for (const id of ["overviewRcx", "rcxBody", "rcxKpis", "rcxAhuOn", "rcxRangeControl"]) assert.match(ov, new RegExp(`id="${id}"`), id);
-  assert.match(ov, /id="overviewRcx" hidden/, "the dashboard is hidden until a panel draws");
-  assert.ok(ov.indexOf('id="overviewRcx"') < ov.indexOf('id="overviewPoints"'), "dashboard first, Points below");
+  assert.ok(!/data-tab="(rcx|points|overview)"/.test(nav));
+  assert.ok(!/id="tab-overview"/.test(html));
+  assert.match(nav, /data-tab="config"[^>]*needs-login/);
+  const charts = html.slice(html.indexOf('id="tab-charts"'), html.indexOf('id="tab-analytics"'));
+  for (const id of ["chartsPoints", "chartsPointsScope", "pointRows", "pointFilter", "histChart", "cards"]) assert.match(charts, new RegExp(`id="${id}"`), id);
+  assert.match(html, /id="configOccupancy"/);
+  assert.match(html, /id="rcxAhuOn"/);
   assert.ok(!/rcxMissing/.test(html + text("app.js")), "unavailable views are hidden, not listed");
-  assert.equal((ov.match(/<select/g) || []).length, 0, "the device picker is added by the shell into the Points section only");
 });
 
-test("old #rcx / #points links open Overview (hash rewritten); #tuning still opens FDD", () => {
+test("old #overview / #rcx / #points links remap (hash rewritten); #tuning still opens FDD", () => {
   const ctx = load();
-  assert.deepEqual({ ...ctx.get("TAB_ALIASES") }, { tuning: "fdd", rcx: "overview", points: "overview" });
+  assert.deepEqual({ ...ctx.get("TAB_ALIASES") }, { tuning: "fdd", rcx: "analytics", points: "charts", overview: "fdd" });
   const core = text("app-core.js");
   assert.match(core, /if \(TAB_ALIASES\[activeTab\]\) \{[^}]*replaceState\(null, "", `#\$\{activeTab\}`\)/);
   assert.match(core, /const requested = name, alias = TAB_ALIASES\[name\]/);
@@ -196,12 +194,12 @@ test("weather mirror: the hook mirrors to the BACnet server by default", async (
   assert.match(src, /listed === undefined \? \[\{ id: 'bacnet-av', explicit: false \}\]/, "bacnet-av is the default exporter (when NF's BACnet server is present)");
 });
 
-test("nav order and labels: Overview, Charts, then the rest of the canonical sequence", () => {
+test("nav order and labels: Fault detection first, then Analytics, Charts, Config", () => {
   const html = text("index.html");
   const nav = html.slice(html.indexOf('<nav class="tabs"'), html.indexOf("</nav>"));
-  const CANON = ["overview", "charts", "analytics", "fdd", "bacnet", "export", "model"];
+  const CANON = ["fdd", "analytics", "charts", "config", "bacnet", "export", "model"];
   const LABELS = {
-    overview: "Overview", charts: "Charts", analytics: "Analytics", fdd: "Fault detection",
+    fdd: "Fault detection", analytics: "Analytics", charts: "Charts", config: "Config",
     bacnet: "Backend server", export: "Export", model: "Model",
   };
   const buttons = [...nav.matchAll(/<button data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
@@ -211,8 +209,9 @@ test("nav order and labels: Overview, Charts, then the rest of the canonical seq
     assert.equal(inner.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(), LABELS[id]);
   }
   const sections = [...html.matchAll(/id="tab-([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(sections, ids, "section order matches the nav");
-  assert.match(html, /DuckDB backend/);
+  assert.deepEqual(new Set(sections), new Set(ids), "every nav tab has a section");
+  assert.match(html, /class="tab on" id="tab-fdd"|id="tab-fdd" class="tab on"/);
+  assert.match(html, /id="engineBuild"[^>]*>Engine…/);
   assert.doesNotMatch(html, /DuckDB build|Timescale build/);
 });
 

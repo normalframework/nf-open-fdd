@@ -24,10 +24,10 @@ Both backends show every tab.
 
 | Tab | Shows | Charts |
 |---|---|---|
-| Overview | Site summary. Sensor and process points for one equipment: live cards, status chips, point table, history. Fault and timeline points stay on Fault detection. Overview also shows the weekly occupancy editor with its occupied zone temperature range slider and the retro-commissioning panels below. The Weekly run hours: every motor chart draws one line per equipment and motor family for up to 52 weeks, with a searchable legend under the plot and the occupancy calendar's bare-minimum hours as a dashed line. A motor family with two points of the same kind on one equipment is skipped and named in the chart note. | History is a time-series line (step for Bool). Click up to 8 points in the table to plot them together (a chip with an x removes one, Clear removes all); each display unit gets its own y-axis, and on/off points share a 0-1 axis. Retro-commissioning types are in the next table. |
-| Charts | One catalog chart at a time. | See the catalog table. |
-| Analytics | Scatter, air-handler timeseries, VAV plots and energy. History loads when the tab opens. | See the catalog table. |
-| Fault detection | Fault / pass / skipped / insufficient chips, one open rule (SI thresholds, inputs, tune drawer), and a More section (fault heat map, fault charts, rule-input table). | Open rule: time-series lines, red shade for a confirmed fault, grey shade for equipment off, 0/1 fault lane. Heat map of fault hours. |
+| Fault detection | Default landing tab (including wall TV). Rule list, fault-history heat map (expanded), rogue zones list, per-equipment fault charts, optional rule-input table. | Open rule: time-series lines, fault lane, heat map. Rogue zones are clickable KPI tiles. |
+| Analytics | Fleet comfort ranking, zone percentile band, daily AHU runtime, mechanical cooling hours, energy totals and demand heat maps, sensor-validation summary. One full-width panel per chart. | See `docs/chart-coverage.md` for the current whitelist. |
+| Charts | Equipment trend gallery plus per-device points: live cards, status, point table, multi-point history. | Catalog charts (temperatures, runtime, heatmap, psychrometric, other signals). |
+| Config | Signed-in only. Weekly occupancy calendar, occupied zone temperature band, site filters (AHU-on gate, fault heat-map row scope). | None (saves through authenticated tuning / settings hooks). |
 | Backend server | Local BACnet objects, present value versus the Haystack point, property cards. | None. |
 | Export | One CSV of one equipment's I/O and fault columns. | None. See [Charts and export](charts.html#export). |
 | Model | Haystack tree, model checks (markers Haystack does not define, points without a class or unit, refs that point at nothing) and model JSON download. Fault and timeline points stay out of the tree. | The tree is an ECharts graph. |
@@ -87,7 +87,13 @@ Registered with `rcxView` in `nf-app/static/`. A panel is omitted when the model
 | `energy-stacked-meters` | Stacked monthly energy by meter | stacked bar | Overview |
 | `bas-vs-web-oat` | BAS vs web outdoor-air temperature | line, band, fault lane | Fault detection |
 | `bas-vs-web-oat-hist` | BAS vs web outdoor-air deviation | bar | hidden |
-| `fdd-sensor-fault` | Sensor with the most sweep faults | heatmap | Fault detection |
+| `fdd-sensor-fault` | Sensor sweep faults (equipment and sensor picker; worst-on-site when FDD hook results exist) | heatmap | Fault detection |
+
+Overview uses **full-width** RCx cards (one column). Analytics **Energy** / **Metering** panels can be shown or hidden; the choice is saved in the browser (`localStorage` key `ofdd-energy-panels`). Electric metering is generic Haystack (`meter` equips, `electric_power` / `electric_energy`); there is no eGauge-specific code. Rollup heuristics (`pickMeterSources` in `rcx-presets.js`) prefer names/tags suggesting **total, RTU, solar, or building** and drop per-phase or leg registers when possible. **Site EUI / peer charts** still use the **largest** meter per site (`loadSites` in `energy.js`). If several full-building meters are modeled separately (main distribution panel plus RTU or solar submeters), monthly metering views can still **add** them—bind one net total per logical meter equip in NF to avoid double counting.
+
+The header **engine badge** comes from the schema probe (`engine` / `engine_label` in the hook result), not from `engine-build.json` (install recipe). The HTML shows “Engine…” until the probe answers.
+
+Chart coverage for all **92** fault rules and **22** analytics SQL templates is documented in [chart-coverage.md](chart-coverage.md) (`python3 scripts/chart_coverage_audit.py` regenerates it).
 
 kWh twins of the meter views use the same id with `-kwh`. Backends and export limits are on [DuckDB vs Timescale](editions.html).
 

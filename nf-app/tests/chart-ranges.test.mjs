@@ -17,7 +17,7 @@ function context(search = "") {
 
 test("range presets resolve to the expected elapsed intervals and All uses oldest history", () => {
   const c = context(), resolve = c.get("resolveChartRange"), now = Date.UTC(2026, 10, 10, 12);
-  for (const [preset, hours] of [["1h", 1], ["24h", 24], ["1w", 168]]) {
+  for (const [preset, hours] of [["1h", 1], ["24h", 24], ["1w", 168], ["30d", 720], ["7d", 168]]) {
     const r = resolve({ preset }, { nowMs: now });
     assert.equal(r.toMs - r.fromMs, hours * 3600e3);
     assert.equal(r.toMs, now);

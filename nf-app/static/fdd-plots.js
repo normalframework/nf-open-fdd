@@ -549,24 +549,23 @@
     return out;
   }
 
-  // Fault detection shows the worst sensor of the picked equipment, Analytics the worst one of the whole site.
-  const sensorFaultView = (place) => rcxView({
-    title: "Sensor validation: the sensor with the most sweep faults", group: "Sensors", ...place, roles: { required: [], optional: SENSOR_ROLES }, scope: "site", minEquips: 1, hours: 168,
-    async render(el, ctx) {
+  /** Draw one sensor's sweep chart into el; returns the card note or an error string. */
+  async function renderSensorFault(el, ctx, pick) {
       const hook = fddPlotHookSensors(ctx.model);
-      // every sensor the hook has checked on this equipment, whatever its role; without hook results the known sensor roles
       const hooked = ctx.equips.flatMap((eq) => [...new Set(Object.values(eq.bound || {}).flat())].filter((p) => hook.has(String(p.uuid)))
         .map((p) => ({ eq, role: hook.get(String(p.uuid)).role, p })));
-      const cands = hooked.length ? hooked : ctx.equips.flatMap((eq) => sensorsOf(ctx, eq).map((s) => ({ eq, ...s })));
+      const catalogRoles = ctx.equips.flatMap((eq) => sensorsOf(ctx, eq).map((s) => ({ eq, ...s })));
+      const cands = hooked.length ? hooked : catalogRoles;
       if (!cands.length) return "No sensor roles that the sweeps check are bound on the equipment in scope.";
       const bounds = ctx.range && ctx.range.resolvedBounds;
       const span = bounds && Number.isFinite(bounds.fromMs) && Number.isFinite(bounds.toMs) ? { firstMs: bounds.fromMs, lastMs: bounds.toMs - 1 } : {};
+      const pool = pick ? cands.filter((c) => c.p.uuid === pick.p.uuid && c.eq.id === pick.eq.id) : cands;
       let worst, lanes, scored, source, found;
-      if (hooked.length) {
-        // the hook's results: the sensor with the most fault hours, its timelines as written by the hook
+      if (hooked.length && (!pick || pool.length)) {
         source = "FDD hook results";
-        scored = hooked.length;
-        worst = hooked.reduce((w, c) => (!w || hook.get(String(c.p.uuid)).hours > hook.get(String(w.p.uuid)).hours ? c : w), null);
+        const set = pick ? pool : hooked;
+        scored = set.length;
+        worst = set.reduce((w, c) => (!w || hook.get(String(c.p.uuid)).hours > hook.get(String(w.p.uuid)).hours ? c : w), null);
         const data = await ctx.series([worst.p], { windowSec: 3600 });
         worst.arr = data.get(worst.p.uuid) || [];
         if (!worst.arr.length) return "No history in this range.";
@@ -575,22 +574,23 @@
         lanes = {};
         for (const l of SWEEP_LANES) {
           const lane = await rcxFaultData(ctx.model, worst.eq, l.rule, ctx.hours, { sensorRef: worst.p.uuid, range: ctx.range, siteTz: ctx.siteTz });
-          lanes[l.rule] = lane.length ? [...lane] : [[t0, null], [t1, null]];     // a rule the hook has not written yet: an empty lane, still drawn
+          lanes[l.rule] = lane.length ? [...lane] : [[t0, null], [t1, null]];
         }
-      } else if (place.fleet) {
-        return "No sensor check results yet: they come with the next fault detection run.";    // never the history of every sensor of a site
+      } else if (!pick && ctx.equips.length > 1) {
+        return "No sensor check results yet: they come with the next fault detection run (or pick one equipment and sensor below).";
       } else {
         source = "estimated in browser";
-        const data = await ctx.series(cands.map((s) => s.p), { windowSec: 3600 });
+        const set = pick ? pool : catalogRoles.filter((c) => ctx.equips.length === 1 || c.eq.id === ctx.equips[0].id);
+        const data = await ctx.series(set.map((s) => s.p), { windowSec: 3600 });
         const ranked = [];
-        for (const c of cands) {
+        for (const c of set) {
           const arr = data.get(c.p.uuid) || [];
           if (!arr.length) continue;
           const roleName = ctx.catalog && ctx.catalog.roles && ctx.catalog.roles[c.role] ? ctx.catalog.roles[c.role].name : c.role;
           const l = fddPlotSweepLanes(arr, fddPlotSweepLimits(roleName, unitFamily(c.p)), span);
           ranked.push({ ...c, arr, lanes: l, score: fddPlotSweepScore(l) });
         }
-        worst = fddPlotWorstSensor(ranked);
+        worst = pick ? ranked[0] : fddPlotWorstSensor(ranked);
         if (!worst) return "No history in this range.";
         scored = ranked.length;
         lanes = worst.lanes;
@@ -606,20 +606,110 @@
       });
       if (!built) return "No history in this range.";
       built.option.legend = { top: 40, type: "scroll" };
-      built.option.title.subtext = `Worst of ${scored} sensor${scored === 1 ? "" : "s"} in scope (${source}): ${found}`;
+      built.option.title.subtext = `${pick ? "Selected" : `Worst of ${scored}`} sensor${scored === 1 ? "" : "s"} in scope (${source}): ${found}`;
       built.option.title.subtextStyle = { fontSize: 11 };
       built.option.grid[0].top += 28;
-      delete built.option.grid[0].height;           // the signal grid stretches between the title and the lanes: the chart fills its pane
+      delete built.option.grid[0].height;
       built.heightPx = 84 + 250 + SWEEP_LANES.length * 34 + 70;
       built.option = rcxWithFaultLane(built.option, SWEEP_LANES.map((l) => ({ name: l.name, data: lanes[l.rule] })));
-      draw(el, built, `sensor_fault_${worst.p.name}`);
+      draw(el, built, `sensor_fault_${worst.p.uuid}`);
       return `${label}: ${found} · lanes: ${SWEEP_LANES.map((l) => l.name).join(", ")} · `
         + (source === "FDD hook results" ? "from the FDD hook's per-sensor timelines"
           : "estimated in browser from hourly aggregates with the limits of sensor_sweep_limits.json (the FDD hook has no sweep results yet)");
+  }
+
+  rcxView({
+    id: "fdd-sensor-fault", tab: "fdd", wide: true,
+    title: "Sensor validation: sensor sweep faults", group: "Sensors",
+    roles: { required: [], optional: SENSOR_ROLES }, scope: "site", minEquips: 1, hours: 168,
+    async render(el, ctx) {
+      const doc = el.ownerDocument, host = el.parentNode;
+      const hooked = fddPlotHookSensors(ctx.model);
+      const cands = ctx.equips.flatMap((eq) => sensorsOf(ctx, eq).map((s) => ({ eq, ...s, key: `${eq.id}\0${s.p.uuid}` })));
+      if (!cands.length) return "No sensor roles that the sweeps check are bound on the equipment in scope.";
+      const card = host && /** @type {Element} */ (host).closest ? /** @type {Element} */ (host).closest(".rcx-card") : null;
+      let ui = host && host.querySelector ? host.querySelector(".sensor-fault-ui") : null;
+      if (host && doc && !ui) {
+        ui = doc.createElement("div");
+        ui.className = "sensor-fault-ui rcx-controls";
+        host.insertBefore(ui, el);
+      }
+      const eqSel = ui && doc.createElement("select");
+      const senSel = ui && doc.createElement("select");
+      if (ui && eqSel && senSel) {
+        ui.replaceChildren();
+        const eqLabel = doc.createElement("label");
+        eqLabel.textContent = "Equipment ";
+        eqSel.append(doc.createElement("option"));
+        /** @type {HTMLOptionElement} */ (eqSel.firstChild).value = "__worst__";
+        eqSel.firstChild.textContent = ctx.equips.length > 1 ? "Worst on site (hook only)" : "Worst on equipment";
+        for (const eq of ctx.equips) {
+          const o = doc.createElement("option");
+          o.value = eq.id; o.textContent = equipName(eq.rec || eq);
+          eqSel.append(o);
+        }
+        const senLabel = doc.createElement("label");
+        senLabel.textContent = " Sensor ";
+        senSel.append(doc.createElement("option"));
+        /** @type {HTMLOptionElement} */ (senSel.firstChild).value = "__auto__";
+        senSel.firstChild.textContent = "Auto (worst on equipment)";
+        ui.append(eqLabel, eqSel, senLabel, senSel);
+      }
+      let noteEl = host && host.querySelector ? host.querySelector(".sensor-fault-note") : null;
+      if (host && doc && !noteEl) {
+        noteEl = doc.createElement("p");
+        noteEl.className = "sub note sensor-fault-note";
+        host.insertBefore(noteEl, el.nextSibling);
+      }
+      const fillSensors = (eqId) => {
+        if (!senSel) return;
+        senSel.replaceChildren();
+        senSel.append(Object.assign(doc.createElement("option"), { value: "__auto__", textContent: "Auto (worst on equipment)" }));
+        for (const c of cands.filter((x) => x.eq.id === eqId)) {
+          const roleName = ctx.catalog && ctx.catalog.roles && ctx.catalog.roles[c.role] ? ctx.catalog.roles[c.role].name : c.role;
+          senSel.append(Object.assign(doc.createElement("option"), { value: c.key, textContent: `${c.p.dis || c.p.name} (${roleName})` }));
+        }
+      };
+      const resolvePick = () => {
+        if (!eqSel || !senSel) return null;
+        const eqId = eqSel.value;
+        if (eqId === "__worst__") return null;
+        const senKey = senSel.value;
+        if (senKey === "__auto__") return null;
+        const c = cands.find((x) => x.key === senKey);
+        return c || null;
+      };
+      const scopedCtx = (eqId) => ({
+        ...ctx,
+        equips: eqId === "__worst__" ? ctx.equips : ctx.equips.filter((e) => e.id === eqId),
+      });
+      let seq = 0;
+      const redraw = async () => {
+        const mine = ++seq;
+        const eqId = eqSel ? eqSel.value : "__worst__";
+        const pick = resolvePick();
+        const note = await renderSensorFault(el, scopedCtx(eqId), pick);
+        if (mine !== seq) return;
+        if (noteEl) noteEl.textContent = typeof note === "string" && note.startsWith("No ") ? note : "";
+        if (card && typeof note === "string" && (note.startsWith("No sensor") || note.startsWith("No history"))) /** @type {HTMLElement} */ (card).hidden = false;
+        return note;
+      };
+      if (eqSel && senSel) {
+        eqSel.addEventListener("change", () => {
+          if (eqSel.value === "__worst__") { senSel.disabled = true; redraw(); return; }
+          senSel.disabled = false;
+          fillSensors(eqSel.value);
+          redraw();
+        });
+        senSel.addEventListener("change", () => redraw());
+        if (ctx.equips.length === 1) { eqSel.value = ctx.equips[0].id; fillSensors(ctx.equips[0].id); }
+        else if ([...hooked.keys()].length) eqSel.value = "__worst__";
+        senSel.disabled = eqSel.value === "__worst__";
+        if (eqSel.value !== "__worst__") fillSensors(eqSel.value);
+      }
+      return redraw();
     },
-  });
-  sensorFaultView({ id: "fdd-sensor-fault", tab: "fdd" });
-  sensorFaultView({ id: "fdd-sensor-fault-site", tab: "rcx", place: "more", fleet: true });
+  }); // render returns the card note string from the first draw
 
   Object.assign(globalThis, {
     fddPlotSpans, fddPlotShade, fddRulePlot, fddPlotProof, fddPlotMaskLanes, fddPlotExpandRoles, fddPlotRuleOption, fddPlotOatOption, fddPlotHealthStates,

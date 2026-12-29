@@ -73,7 +73,7 @@
   }
 
   async function render({ site, timezone, onChange }) {
-    const host = document.getElementById("overviewOccupancy");
+    const host = document.getElementById("configOccupancy") || document.getElementById("overviewOccupancy");
     if (!host || !O()) return;
     const gen = ++generation;
     host.hidden = !site;

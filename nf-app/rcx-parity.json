@@ -296,7 +296,7 @@
     "energy-monthly": [
       "UTIL-MONTHLY"
     ],
-    "_rule_plot": "fddRulePlot draws the lane of whichever rule is plotted (all 77)"
+    "_rule_plot": "fddRulePlot draws the lane of whichever rule is plotted (all 92 catalog rules)"
   },
   "not_ported": {
     "VAV damper and reheat valve position timeseries (view vav_positions)": "Removed on purpose in 5.0.23: replaced by the VAV box plots (views vav_damper_box and vav_reheat_valve_box), one box per VAV with the fan-running filter",

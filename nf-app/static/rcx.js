@@ -49,7 +49,7 @@ const rcxUi = { ahuOn: null };
 /** @param {RcxViewDef} def */
 function rcxView(def) {
   if (RCX_VIEWS.some((v) => v.id === def.id)) throw new Error(`rcxView: duplicate id ${def.id}`);
-  RCX_VIEWS.push({ kinds: [], roles: { required: [], optional: [] }, scope: "equip", minEquips: 1, hours: 168, tab: "rcx", ...def });
+  RCX_VIEWS.push({ kinds: [], roles: { required: [], optional: [] }, scope: "equip", minEquips: 1, hours: 168, tab: "analytics", ...def });
 }
 
 const equipLabel = (e) => (e.attrs || {}).dis || e.name;
@@ -151,7 +151,7 @@ function rcxDispSeries(arr, siUnit, delta = false) {
  *   ctx.ahuOn           true when the tab's "AHU on" filter is active
  *   ctx.feedingAhu(eq)  { ahu, assumed } the AHU that feeds a VAV (airRef; the site's only AHU = assumed), or null
  *   ctx.ahuMask(eq, windowSec)  async (eq = a VAV, or an AHU for its own fan): { on: Map(bucket ms -> bool), ahu, assumed, role } or null (no fan signal)
- *   ctx.kpi(tile)       publish a summary tile { id, label, value, sub?, tone?, order? } for the tab's KPI row
+ *   ctx.kpi(tile)       publish a summary tile { id, label, value, sub?, detail?, tone?, order?, clickable? } for the tab's KPI row
  *   ctx.model, ctx.catalog, ctx.view
  */
 const RCX_FINE_SEC = 300;              // NF resample window for integration (ctx.alignedFine)
@@ -371,12 +371,29 @@ function rcxKeepAhuOn(samples, mask, stepMs) {
   return samples.filter(([t]) => mask.get(Math.floor(t / stepMs) * stepMs) === true);
 }
 
-/** HTML for the KPI tile row: tiles = [{ id, label, value, sub?, tone? ("warn"|"ok") , order? }]. */
+/** HTML for the KPI tile row: tiles = [{ id, label, value, sub?, detail?, tone? ("warn"|"ok") , order?, clickable? }]. */
 function rcxKpiHtml(tiles) {
   const e = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   return [...tiles].sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || String(a.id).localeCompare(String(b.id)))
-    .map((t) => `<div class="kpi${t.tone ? ` kpi-${e(t.tone)}` : ""}" data-kpi="${e(t.id)}"><span class="kpi-label">${e(t.label)}</span>`
-      + `<b class="kpi-value">${e(t.value)}</b>${t.sub ? `<span class="kpi-sub">${e(t.sub)}</span>` : ""}</div>`).join("");
+    .map((t) => {
+      const click = t.clickable ? " kpi-clickable" : "";
+      const tab = t.clickable ? ' tabindex="0" role="button"' : "";
+      return `<div class="kpi${t.tone ? ` kpi-${e(t.tone)}` : ""}${click}" data-kpi="${e(t.id)}"${tab}><span class="kpi-label">${e(t.label)}</span>`
+        + `<b class="kpi-value">${e(t.value)}</b>${t.sub ? `<span class="kpi-sub">${e(t.sub)}</span>` : ""}`
+        + `${t.detail ? `<span class="kpi-detail">${e(t.detail)}</span>` : ""}</div>`;
+    }).join("");
+}
+
+/** Toggle expandable KPI detail text (e.g. rogue zone names). */
+function wireRcxKpis(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  for (const el of root.querySelectorAll(".kpi-clickable")) {
+    if (el.dataset && el.dataset.kpiWired) continue;
+    const open = () => { el.classList.toggle("kpi-open"); };
+    el.addEventListener("click", open);
+    el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } });
+    if (el.dataset) el.dataset.kpiWired = "1";
+  }
 }
 
 /**

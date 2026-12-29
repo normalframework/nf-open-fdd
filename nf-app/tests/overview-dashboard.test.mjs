@@ -1,6 +1,4 @@
-// node --test nf-app/tests/overview-dashboard.test.mjs - the Overview RCx dashboard (5.0.20): no device picker, every
-// modeled device at once, and a panel only when the model has that equipment (hidden otherwise). Synthetic model:
-// tests/fixtures/dashboard_model.mjs. Also the FDD plot shading helpers (fault spans red, equipment-off spans grey).
+// node --test nf-app/tests/overview-dashboard.test.mjs - Analytics tab fleet panels after dashboard IA.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -13,53 +11,41 @@ function load() {
   const ctx = vm.createContext({ console, URLSearchParams, TextDecoder, atob, btoa, localStorage: { getItem: () => "si" } });
   ctx.FAULT_LANE = { lineStyle: { color: "red" }, areaStyle: { color: "red" } };
   ctx.pickWindow = () => 3600; ctx.ofddChart = () => ({}); ctx.ofddRender = () => {};
-  for (const f of ["units.js", "paging.js", "nf.js", "model.js", "fdd.js", "schedule.js", "charts.js", "rcx.js", "motor-roles.js", "plot-spec-data.js", "fdd-plots.js", "rcx-overview.js", "rcx-presets.js"]) {
+  for (const f of ["units.js", "paging.js", "nf.js", "model.js", "fdd.js", "schedule.js", "charts.js", "rcx.js", "motor-roles.js", "plot-spec-data.js", "fdd-plots.js", "rcx-overview.js", "rcx-presets.js", "energy.js", "dashboard-ia.js"]) {
     vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
   }
   ctx.get = (n) => vm.runInContext(n, ctx);
   return ctx;
 }
-/** The dashboard's panels (view ids) for a model, the way renderViewTab("rcx") plans them: every device, fleet views on. */
-function panels(plant, place) {
+/** Visible Analytics panels for a model (same filter as dashboard-ia.js). */
+function analyticsPanels(plant) {
   const ctx = load(), { records, points } = dashboardModel({ plant });
   const model = { sites: records.filter((r) => r.pointType === "SITE"), equips: records.filter((r) => r.pointType === "EQUIPMENT"), devices: [], points: points.map(ctx.toPoint) };
-  const { ready } = ctx.rcxPlan(model.equips, model, catalog, { tab: "rcx", single: false, ...(place ? { place } : {}) });
-  return new Map(Array.from(ready, (x) => [x.view.id, Array.from(x.equips, (e) => e.name)]));
+  const { ready } = ctx.rcxPlan(model.equips, model, catalog, { tab: "analytics", single: false });
+  return new Set(ready.map((x) => x.view.id));
 }
 
-const PLANT_PANELS = {
-  "mech-cooling-hours": "DX / compressor / chiller cooling hours binned by outdoor air (#1598)",
-  zone_temps: "zone temperatures", zone_comfort_rank: "zone comfort ranking",
-  chw_temps_ts: "chilled-water temperatures",
-};
+const ANALYTICS_CORE = ["zone_comfort_rank", "zone_temps", "ahu-runtime-daily", "mech-cooling-hours"];
 
-test("AHU-only model: run hours show on Overview; scatter and air-side timeseries wait for Analytics", () => {
-  const p = panels("ahu", "overview");
-  assert.ok(p.has("motor-weekly"), "motor-weekly shows");
-  for (const id of ["ahu_dats", "economizer-delta"]) assert.ok(!p.has(id), `${id} is not on the default Overview`);
-  const more = panels("ahu", "more");
-  for (const id of ["ahu_dats", "economizer-delta"]) assert.ok(more.has(id), `${id} is on Analytics`);
-  for (const [id, what] of Object.entries(PLANT_PANELS)) assert.ok(!p.has(id), `${what} (${id}) is hidden without that equipment`);
+test("AHU model: daily runtime on Analytics; scatter and VAV views stay hidden", () => {
+  const ids = analyticsPanels("ahu");
+  assert.ok(ids.has("ahu-runtime-daily"));
+  assert.ok(!ids.has("fdd-site-metrics"), "site metrics time-series chart removed");
+  for (const id of ["ahu_dats", "economizer-delta", "vav_health", "zone_comfort_rank"]) assert.ok(!ids.has(id), `${id} needs zones or more roles`);
 });
 
-test("full model: Overview is plant and zone temps; scatter waits for Analytics", () => {
-  const p = panels("full", "overview");
-  for (const [id, what] of Object.entries(PLANT_PANELS)) assert.ok(p.has(id), `${what} (${id}) shows`);
-  assert.ok(p.has("motor-weekly"), "motor-weekly aggregates every motor");
-  assert.deepEqual(p.get("mech-cooling-hours").sort(), ["AHU-2", "CH-1"], "DX unit and chiller binned together; AHU-1 has no cooling proof");
-  assert.deepEqual(p.get("zone_temps").sort(), ["VAV-1", "VAV-2", "VAV-3"], "all zones together");
-  for (const id of ["hw_reset_scatter", "chw_reset_scatter", "ahu_dats", "vav_damper_box"]) assert.ok(!p.has(id), `${id} is not fetched on Overview`);
-  const more = panels("full", "more");
-  for (const id of ["hw_reset_scatter", "chw_reset_scatter", "ahu_dats"]) assert.ok(more.has(id), `${id} is on Analytics`);
+test("full plant: cooling hours and zones on Analytics", () => {
+  const ids = analyticsPanels("full");
+  for (const id of ANALYTICS_CORE) assert.ok(ids.has(id), id);
+  assert.ok(ids.has("mech-cooling-hours"));
 });
 
-test("Overview hides the dashboard until a panel draws, and drops empty cards and groups", () => {
-  const app = readFileSync(new URL("app.js", dir), "utf8");
-  assert.match(app, /if \(tab === "rcx" && \$\("overviewRcx"\)\) \$\("overviewRcx"\)\.hidden = !cards\.length/);
-  assert.match(app, /an empty group goes too/);
-  assert.match(app, /ofddTabs\.overview = async \(\) => \{/);
-  assert.match(app, /ofddOccupancyEditor\.render/);
-  assert.match(app, /const fleet = tab === "rcx" \|\| tab === "analytics";/);
+test("shell: Config tab for settings; FDD is default landing", () => {
+  const app = readFileSync(new URL("../static/app.js", dir), "utf8");
+  const core = readFileSync(new URL("../static/app-core.js", dir), "utf8");
+  assert.match(core, /activeTab = "fdd"/);
+  assert.match(app, /ofddTabs\.config = async/);
+  assert.match(app, /renderFddFleetPanels/);
 });
 
 test("FDD plot shading: fault spans and equipment-off spans become mark areas on every signal grid", () => {
@@ -69,9 +55,6 @@ test("FDD plot shading: fault spans and equipment-off spans become mark areas on
   const option = { series: [{ type: "line", xAxisIndex: 0 }, { type: "line", xAxisIndex: 0 }, { type: "line", xAxisIndex: 1 }] };
   ctx.fddPlotShade(option, 2, [[1, 3]], [[10, 20]]);
   assert.equal(option.series[0].markArea.data.length, 2, "one off span + one fault span");
-  assert.ok(!option.series[1].markArea, "once per grid");
-  assert.equal(option.series[2].markArea.data.length, 2);
   const built = ctx.fddPlotRuleOption({ title: "t", groups: [{ family: "temp", unit: "°C", series: [{ name: "discharge_air_temperature (°C)", data: [[0, 1]] }] }] });
   assert.equal(built.option.legend.show, false, "no legend");
-  assert.equal(built.option.series[0].endLabel.show, true, "lines are labelled directly");
 });

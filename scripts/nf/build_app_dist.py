@@ -91,8 +91,8 @@ def stamp_html(text: str, recipe: str) -> str:
     text = re.sub(r'(<meta name="ofdd-engine-build" content=")[^"]+(")', rf"\g<1>{recipe}\g<2>", text)
     text = re.sub(r'(<meta name="ofdd-engine-library" content=")[^"]+(")', rf"\g<1>{lib}\g<2>", text)
     text = re.sub(r'(<meta name="ofdd-engine-library-version" content=")[^"]+(")', rf"\g<1>{ver}\g<2>", text)
-    text = re.sub(r'(id="engineBuild" data-ofdd-engine=")[^"]+(")', rf"\g<1>{recipe}\g<2>", text)
-    text = re.sub(r'(id="engineBuild" data-ofdd-engine="[^"]+">)[^<]*(</span>)', rf"\g<1>{label}\g<2>", text)
+    text = re.sub(r'(id="engineBuild" data-ofdd-engine=")[^"]*(")', rf"\g<1>{recipe}\g<2>", text)
+    text = re.sub(r'(id="engineBuild" data-ofdd-engine="[^"]*">)[^<]*(</span>)', rf"\g<1>{label}\g<2>", text)
     return text
 
 

@@ -49,7 +49,17 @@ tr.clickable:hover td { background: var(--panel2); }
 .kpi-warn .kpi-value { color: var(--hot); }
 .kpi-ok .kpi-value { color: var(--good); }
 .rcx-headline .rcx-grid { grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); }
+.rcx-headline .rcx-grid.one-col { grid-template-columns: 1fr; }
 .rcx-grid.one-col { grid-template-columns: 1fr; }
+.rcx-view-panel .rcx-card .chart { height: 360px; }
+.rcx-view-panel .rcx-card.rcx-wide .chart { height: 420px; }
+.rcx-comfort-rank { max-width: 920px; margin: 0 auto; width: 100%; }
+.kpi-clickable { cursor: pointer; }
+.kpi-clickable:hover { border-color: var(--accent); }
+.kpi-detail { display: none; color: var(--muted); font-size: 11px; margin-top: 4px; line-height: 1.35; }
+.kpi-open .kpi-detail { display: block; }
+.energy-panel-toggles { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 8px 0 12px; font-size: 12px; }
+.energy-panel-toggles label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 @media (max-width: 640px) { .rcx-headline .rcx-grid { grid-template-columns: 1fr; } }
 .rcx-wide { grid-column: 1 / -1; }
 .rcx-wide .chart { height: 420px; }

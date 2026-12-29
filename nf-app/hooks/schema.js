@@ -29,7 +29,10 @@ const calendarFile = require('./lib/calendar-store.js');
 /** The display options a viewer with no login gets. Each is checked first, so text put in the wrong option never leaves NF. */
 function publicSettings(/** @type {any} */ config) {
   /** @type {Record<string, any>} */
-  const out = { timescale: config.timescale != null && String(config.timescale).trim() !== '' };
+  const out = {
+    timescale: config.timescale != null && String(config.timescale).trim() !== '',
+    engine: engineBuild.resolvedEngineId(config, engineBuild.record().id),
+  };
   for (const name of ['weather', 'weatherEnabled', 'assumeSingleFeeder']) {
     if (/^(true|false|1|0|yes|no|on|off)$/i.test(String(config[name] ?? ''))) out[name] = String(config[name]);
   }

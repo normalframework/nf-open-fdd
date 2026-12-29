@@ -57,6 +57,8 @@ PUBLIC = [
     ("GET", "/api/v1/apps/open-fdd/hooks/schema/runs?page_size=5&include_results=true"),
     ("POST", "/api/v1/apps/open-fdd/hooks/analytics"),
     ("GET", "/api/v1/apps/open-fdd/hooks/analytics/runs?page_size=10"),
+    ("POST", "/api/v1/apps/open-fdd/hooks/history"),
+    ("GET", "/api/v1/apps/open-fdd/hooks/history/runs?page_size=5&include_results=true"),
 ]
 
 # Anonymous callers get 403 and no login challenge. A valid login is proxied.
@@ -65,7 +67,8 @@ QUIET = [
     ("HEAD", "/api/v1/apps"),
     ("POST", "/api/v1/apps/open-fdd/hooks/tuning"),
     ("POST", "/api/v1/apps/open-fdd/hooks/fdd"),
-    ("POST", "/api/v1/apps/open-fdd/hooks/history"),
+    ("POST", "/api/v1/apps/open-fdd/hooks/fdd-backfill"),
+    ("POST", "/api/v1/apps/open-fdd/hooks/weather"),
 ]
 
 # No login: 401 + WWW-Authenticate, upstream not called. Cancelling the dialog stops here.
@@ -79,10 +82,8 @@ PROTECTED = [
     ("PATCH", "/api/v1/apps/open-fdd"),
     ("DELETE", "/api/v1/apps/open-fdd"),
     ("GET", "/api/v1/apps/open-fdd/hooks/fdd/runs"),
-    ("GET", "/api/v1/apps/open-fdd/hooks/history/runs"),
     ("GET", "/api/v1/apps/open-fdd/hooks/tuning/runs"),
     ("POST", "/api/v1/platform/info"),
-    ("POST", "/api/v1/apps/open-fdd/hooks/weather"),
     ("POST", "/api/v1/apps/open-fdd/hooks/unknown"),
     ("POST", "/api/v1/apps/open-fdd/hooks/schema/runs"),
     ("POST", "/api/v1/apps/other-app/hooks/schema"),

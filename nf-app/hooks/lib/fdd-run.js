@@ -29,6 +29,31 @@ const { exportToBacnet } = require('./fdd-bacnet.js');
 const OAT_ROLE = 'outdoor_air_intake_temperature';
 const WEB_OAT_NOTE = "outdoor air from web weather: the site's own sensor sent nothing in the window";
 
+/** Backfill: take samples in the chunk window and never lower fddTimelineThrough. */
+function backfillAfter(bf, prevThrough, stepSec) {
+  if (bf && bf.timelinesOnly) return bf.chunkFromMs - Math.max(1, Math.round(stepSec)) * 1000;
+  return Number.isFinite(prevThrough) ? prevThrough : -Infinity;
+}
+function clipBackfillSamples(samples, bf) {
+  if (!bf || !bf.timelinesOnly) return samples;
+  return samples.filter((s) => s.ms >= bf.chunkFromMs && s.ms < bf.chunkToMs);
+}
+function backfillThrough(prevThrough, samples) {
+  const last = samples.length ? samples[samples.length - 1].ms : NaN;
+  return Math.max(Number.isFinite(prevThrough) ? prevThrough : -Infinity, Number.isFinite(last) ? last : -Infinity);
+}
+/** Metadata records: keep fddTimelineThrough off until AddData succeeds (normal runs). Backfill may set max watermark. */
+function timelineMetaThrough(bf, prevThrough, samples) {
+  return bf && bf.timelinesOnly ? backfillThrough(prevThrough, samples) : prevThrough;
+}
+function timelineAdvanceThrough(bf, prevThrough, samples) {
+  if (bf && bf.timelinesOnly) return backfillThrough(prevThrough, samples);
+  return samples.length ? samples[samples.length - 1].ms : prevThrough;
+}
+function timelineSkipped(bf, tuuid) {
+  return !!(bf && bf.coveredUuids && bf.coveredUuids.has(tuuid));
+}
+
 /** Which inputs of these rules the loaded window really holds; null when it cannot be read (the reasons then stay general). */
 async function inputContents(engine, equipId, pack, runnable, log) {
   if (typeof engine.exec !== 'function') return null;
@@ -41,7 +66,8 @@ async function inputContents(engine, equipId, pack, runnable, log) {
  * @typedef {{ engine?: string, windowHours?: number, equips?: string[], dryRun?: boolean,
  *   bacnet?: { enabled?: boolean, firstInstance?: number }, timescale?: object, writeRetryMs?: number,
  *   duckdbMemoryLimit?: string, duckdbThreads?: number | string, parquetDir?: string, parquetRetentionDays?: number,
- *   schedule?: object | string }} FddConfig
+ *   schedule?: object | string, backfill?: { timelinesOnly?: boolean, chunkFromMs?: number, chunkToMs?: number,
+ *   coveredUuids?: Set<string> } }} FddConfig
  * @param {{ sdk: any, config?: FddConfig, createEngine?: Function, pack?: any, now?: number,
  *   hasDuckdb?: Function, buildId?: string, clock?: () => number }} args
  */
@@ -65,6 +91,9 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
     settings.zoneMinValidShare(c);   // a bad option fails the run up front, naming it (not once per equipment)
     return c;
   });
+  /** @type {{ timelinesOnly?: boolean, chunkFromMs?: number, chunkToMs?: number, coveredUuids?: Set<string> } | null} */
+  const bf = config.backfill || null;
+  const bfOnly = !!(bf && bf.timelinesOnly);
   const http = sdk.http;
   const log = (m) => (sdk.logEvent ? sdk.logEvent(m) : console.log(m));
   // the app option `schedule` (the calendar as JSON; the DuckDB home of OCC-CALENDAR): an invalid one is logged and ignored
@@ -110,7 +139,8 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
     // site zone fraction pre-pass (rules that ask for zone_satisfied_fraction): per site, the VAV zones used and the band in effect
     zone_fraction: /** @type {Record<string, {available: boolean, reason: string, zones: number, unbound: number, skipped: number, unfed: number, ahus: number, band: {lo_c: number, hi_c: number, source: string, revision: number | null}, min_valid_share: number, scopes: any}>} */ ({}),
     // loud-failure bookkeeping (#1550): what was eligible, what was skipped and why, how fresh the input was
-    eligible: 0, skipped: [], stale_reasons: {}, failure: null, roles_skipped_by_unit: {}, no_run_proof: 0,
+    eligible: 0, skipped: [], stale_reasons: {}, failure: null, backfill_planned: { points: 0, samples: 0 },
+    roles_skipped_by_unit: {}, no_run_proof: 0,
     no_kind_rules: /** @type {{site: string, equip: string, markers: string}[]} */ ([]),   // equipment no equipment-specific rule covers
     assumed_feeders: 0, airref_hint: '',
     window: { from: new Date(from).toISOString(), to: new Date(to).toISOString(), hours: windowHours },
@@ -449,13 +479,13 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
           const sensorById = new Map(ruleSensors.map((sensor) => [sensor.point.uuid, {
             series_id: sensor.point.uuid, sensor_role: sensor.role, name: sensor.point.dis || sensor.point.name,
           }]));
-          if (engine.resultRow && perSensor.length) {
+          if (!bfOnly && engine.resultRow && perSensor.length) {
             for (const sensorRow of perSensor) dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId,
               ruleId: r.rule.id, row: sensorRow, windowStart: from, windowEnd: to, ...tuned }));
             if (row) dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId, ruleId: r.rule.id,
               row, windowStart: from, windowEnd: to, ...tuned }));
           }
-          if (perSensor.length) {
+          if (!bfOnly && perSensor.length) {
             for (const sensorRow of perSensor) {
               const sensor = sensorById.get(sensorRow.series_id) || { series_id: sensorRow.series_id, sensor_role: sensorRow.sensor_role, name: sensorRow.series_id };
               const sensorOut = resultValue(packRule, sensorRow);
@@ -470,16 +500,16 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
               if (sensorOut.status !== 'not-assessed') values.push({ uuid: sensorUuid, value: sensorOut.value });
             }
           }
-          summary.status[out.status]++;
-          if (out.status !== 'not-assessed') {
+          if (!bfOnly) summary.status[out.status]++;
+          if (!bfOnly && out.status !== 'not-assessed') {
             const faultHours = row && row.fault_hours != null && Number.isFinite(Number(row.fault_hours))
               ? Number(row.fault_hours) : null;
             summary.results.push({ site: siteId, equip: equipId, rule: r.rule.id, value: out.value, unit: out.unit, fault: out.fault, status: out.status,
               ...(faultHours != null ? { fault_hours: faultHours } : {}),
               ...(row && row.subject_point_id ? { subject_point_id: row.subject_point_id, shared_point: !!row.shared_point } : {}),
               ...(sensorFaultHours ? { sensor_fault_hours: sensorFaultHours } : {}) });
-            if (engine.resultRow && !perSensor.length) dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId, ruleId: r.rule.id, row, windowStart: from, windowEnd: to, ...tuned }));
-          } else if (engine.resultRow && !perSensor.length) {
+            if (!bfOnly && engine.resultRow && !perSensor.length) dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId, ruleId: r.rule.id, row, windowStart: from, windowEnd: to, ...tuned }));
+          } else if (!bfOnly && engine.resultRow && !perSensor.length) {
             // Persist not-assessed (metric NULL, zero coverage, no_run_proof) so a same-window rerun
             // replaces a prior assessed fdd.rule_result row. noProof still overwrites status below.
             dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId, ruleId: r.rule.id,
@@ -491,16 +521,20 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             }
           }
           const uuid = resultUuid(key, r.rule.id);
-          touched.add(uuid);
+          if (!bfOnly) touched.add(uuid);
           const usesOcc = r.required.includes('occupancy_status') || r.optional.includes('occupancy_status');
           const occSource = usesOcc ? (roles.occupancy_status ? 'point' : occ ? occ.source : undefined) : undefined;
-          records.push(...resultRecords({ equipRec, siteId, rule: r.rule, out, shared, windowHours, key, runIso, occSource,
-            sensorFaultHours, previous: model.results.get(uuid), outputSince: new Date(to).toISOString() }));
-          if (out.status !== 'not-assessed') values.push({ uuid, value: out.value });
-          if (out.kind === 'fault' && !noProof && !config.dryRun && engine.timeline && pack.rules[r.rule.id].timeline_sql) {
+          if (!bfOnly) {
+            records.push(...resultRecords({ equipRec, siteId, rule: r.rule, out, shared, windowHours, key, runIso, occSource,
+              sensorFaultHours, previous: model.results.get(uuid), outputSince: new Date(to).toISOString() }));
+            if (out.status !== 'not-assessed') values.push({ uuid, value: out.value });
+          }
+          const timelineAllowed = out.kind === 'fault' && !noProof && engine.timeline && pack.rules[r.rule.id].timeline_sql
+            && (!config.dryRun || bfOnly);
+          if (timelineAllowed) {
             try {
               const timelineRows = await timer.run('rule.timeline', () => engine.timeline(r.rule.id, tunedHere ? { sql: tunedHere.sql, timeline_sql: tunedHere.timeline_sql } : undefined), { detail: `${equipId} ${r.rule.id}` });
-              corrIntervals.push(...faultCorrelation.intervalsFromTimeline(r.rule.id, timelineRows, equipId));
+              if (!bfOnly) corrIntervals.push(...faultCorrelation.intervalsFromTimeline(r.rule.id, timelineRows, equipId));
               const sensorTimelineRows = timelineRows?.some((x) => x.series_id) ? timelineRows : null;
               if (sensorTimelineRows) {
                 const timelineBySeries = new Map();
@@ -512,15 +546,17 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
                 for (const sensorRow of perSensor) {
                   const sensor = sensorById.get(sensorRow.series_id) || { series_id: sensorRow.series_id, sensor_role: sensorRow.sensor_role, name: sensorRow.series_id };
                   const tuuid = timelineUuid(key, r.rule.id, sensor.series_id);
+                  if (timelineSkipped(bf, tuuid)) continue;
                   const prev = model.timelines.get(tuuid);
                   const prevThrough = prev ? Date.parse((prev.attrs || {}).fddTimelineThrough || '') : NaN;
-                  const samples = timelineSamples(timelineBySeries.get(sensor.series_id) || [], { equipId, seriesId: sensor.series_id,
-                    after: Number.isFinite(prevThrough) ? prevThrough : -Infinity, stepSec: pack.poll_seconds });
+                  let samples = timelineSamples(timelineBySeries.get(sensor.series_id) || [], { equipId, seriesId: sensor.series_id,
+                    after: backfillAfter(bf, prevThrough, pack.poll_seconds), stepSec: pack.poll_seconds });
+                  samples = clipBackfillSamples(samples, bf);
                   const [auto, model2] = timelineRecords({ equipRec, siteId, rule: r.rule, shared, windowHours, key, runIso,
-                    through: prevThrough, sensor });
+                    through: timelineMetaThrough(bf, prevThrough, samples), sensor });
                   const t = { records: [auto, model2], series: null };
                   if (samples.length) {
-                    const through = samples[samples.length - 1].ms;
+                    const through = timelineAdvanceThrough(bf, prevThrough, samples);
                     t.series = { uuid: tuuid, values: samples.map((x) => ({ ts: new Date(x.ms).toISOString(), real: x.value })),
                       record: { ...model2, attrs: { ...model2.attrs, fddTimelineThrough: new Date(through).toISOString() } } };
                   }
@@ -528,37 +564,44 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
                 }
                 // Keep the documented equipment timeline as "any sensor faulting" for older readers.
                 const equipTimelineUuid = timelineUuid(key, r.rule.id);
+                if (!timelineSkipped(bf, equipTimelineUuid)) {
                 const equipPrev = model.timelines.get(equipTimelineUuid);
                 const equipThrough = equipPrev ? Date.parse((equipPrev.attrs || {}).fddTimelineThrough || '') : NaN;
-                const equipSamples = timelineSamples(sensorTimelineRows, { equipId,
-                  after: Number.isFinite(equipThrough) ? equipThrough : -Infinity, stepSec: pack.poll_seconds });
+                let equipSamples = timelineSamples(sensorTimelineRows, { equipId,
+                  after: backfillAfter(bf, equipThrough, pack.poll_seconds), stepSec: pack.poll_seconds });
+                equipSamples = clipBackfillSamples(equipSamples, bf);
                 const [equipAuto, equipModel] = timelineRecords({ equipRec, siteId, rule: r.rule, shared, windowHours, key,
-                  runIso, through: equipThrough });
+                  runIso, through: timelineMetaThrough(bf, equipThrough, equipSamples) });
                 const equipT = { records: [equipAuto, equipModel], series: null };
                 if (equipSamples.length) {
-                  const through = equipSamples[equipSamples.length - 1].ms;
+                  const through = timelineAdvanceThrough(bf, equipThrough, equipSamples);
                   equipT.series = { uuid: equipTimelineUuid, values: equipSamples.map((x) => ({ ts: new Date(x.ms).toISOString(), real: x.value })),
                     record: { ...equipModel, attrs: { ...equipModel.attrs, fddTimelineThrough: new Date(through).toISOString() } } };
                 }
                 timelines.push(equipT);
+                }
               } else {
               const tuuid = timelineUuid(key, r.rule.id);
+              if (!timelineSkipped(bf, tuuid)) {
               const prev = model.timelines.get(tuuid);
               const prevThrough = prev ? Date.parse((prev.attrs || {}).fddTimelineThrough || '') : NaN;
               // a timestamp is assessed only when every REQUIRED input of the rule has a value there (unknown is not ok).
               // A shared OAT-METEO row is one sensor across AHUs: do not require every input of this equipment.
               const oatSharedTimeline = r.rule.id === 'OAT-METEO' && row && row.shared_point;
               const assessed = oatSharedTimeline ? null : (histByTs ? (ms) => { const rowAt = histByTs.get(ms); return !!rowAt && r.required.every((role) => rowAt[role] != null); } : null);
-              const samples = timelineSamples(timelineRows,
-                { assessed, equipId, after: Number.isFinite(prevThrough) ? prevThrough : -Infinity, stepSec: pack.poll_seconds });
-              const [auto, model2] = timelineRecords({ equipRec, siteId, rule: r.rule, shared, windowHours, key, runIso, through: prevThrough });
+              let samples = timelineSamples(timelineRows,
+                { assessed, equipId, after: backfillAfter(bf, prevThrough, pack.poll_seconds), stepSec: pack.poll_seconds });
+              samples = clipBackfillSamples(samples, bf);
+              const [auto, model2] = timelineRecords({ equipRec, siteId, rule: r.rule, shared, windowHours, key, runIso,
+                through: timelineMetaThrough(bf, prevThrough, samples) });
               const t = { records: [auto, model2], series: null };
               if (samples.length) {
-                const through = samples[samples.length - 1].ms;
+                const through = timelineAdvanceThrough(bf, prevThrough, samples);
                 t.series = { uuid: tuuid, values: samples.map((x) => ({ ts: new Date(x.ms).toISOString(), real: x.value })),
                   record: { ...model2, attrs: { ...model2.attrs, fddTimelineThrough: new Date(through).toISOString() } } };
               }
               timelines.push(t);
+              }
               }
             } catch (e) {
               summary.errors++;
@@ -566,7 +609,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             }
           }
         }
-        if (!config.dryRun && engine.exec && pack.fault_correlation_sql && corrIntervals.length) {
+        if (!bfOnly && !config.dryRun && engine.exec && pack.fault_correlation_sql && corrIntervals.length) {
           try {
             const links = await faultCorrelation.correlate(engine, pack.fault_correlation_sql, corrIntervals, correlationRoles);
             faultCorrelation.applyLinks(records, dbRows, links);
@@ -575,9 +618,23 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             log(`${equipId} fault correlation: ${errText(e)}`);
           }
         }
+        if (bfOnly) {
+          for (const t of timelines) {
+            if (!t.series) continue;
+            summary.backfill_planned.points += 1;
+            summary.backfill_planned.samples += t.series.values.length;
+          }
+          if (config.dryRun) continue;
+          if (!timelines.some((t) => t.series)) continue;
+          for (const t of timelines) {
+            queue.meta.push(...t.records);
+            if (t.series) queue.series.push(t.series);
+          }
+          continue;
+        }
         if (config.dryRun) continue;
         if (dbRows.length) await engine.writeResults(dbRows);   // timescale: also keep results in the database
-        if (!records.length) continue;
+        if (!records.length && !timelines.length) continue;
         queue.meta.push(...records);
         for (const t of timelines) { queue.meta.push(...t.records); if (t.series) queue.series.push(t.series); }
         const ts = new Date(to).toISOString();
@@ -614,7 +671,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             summary.stale_reasons[bucket] = (summary.stale_reasons[bucket] || 0) + 1;
           }
         }
-        if (stale.length && !config.dryRun) queue.meta.push(...stale);
+        if (stale.length && !config.dryRun && !bfOnly) queue.meta.push(...stale);
       }
     }
     if (!config.dryRun) {
@@ -624,7 +681,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
     if (kind === 'timescale' && engine.newestSample && seenUuids.size) {   // freshness of the source the engine reads
       try { sourceNewest = maxOrNull([sourceNewest, await engine.newestSample([...seenUuids])]); } catch (e) { log(`newest-sample lookup failed: ${errText(e)}`); }
     }
-    if (engine.maybeEnforceCap && !config.dryRun) {   // retention cap (a no-op when the TimescaleDB job exists)
+    if (engine.maybeEnforceCap && !config.dryRun && !bfOnly) {   // retention cap (a no-op when the TimescaleDB job exists)
       try { summary.cap = await timer.run('engine.cap', () => engine.maybeEnforceCap()); } catch (e) { summary.errors++; log(`size cap: ${errText(e)}`); }
     }
   } finally {
@@ -670,7 +727,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
   fresh.age_minutes = freshnessAgeMinutes(lookupAt, sourceNewest);
   fresh.nf_latest_age_minutes = fresh.nf_latest ? freshnessAgeMinutes(lookupAt, Date.parse(fresh.nf_latest)) : null;
   // eligible equips (had results, or have runnable rules) but not one output freshly assessed: this run did nothing useful
-  if (!config.dryRun && summary.eligible > 0 && st.ok + st.fault === 0) {
+  if (!bfOnly && !config.dryRun && summary.eligible > 0 && st.ok + st.fault === 0) {
     summary.failure = `no fresh results were written for any of ${summary.eligible} eligible equips`;
   }
   // An empty / incomplete MODEL is its own failure with its own reason: never "required roles missing" (#1550)
@@ -688,4 +745,6 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
   return summary;
 }
 
-module.exports = { runFdd, runFddRun };
+module.exports = {
+  runFdd, runFddRun, backfillAfter, clipBackfillSamples, backfillThrough, timelineMetaThrough, timelineAdvanceThrough, timelineSkipped,
+};

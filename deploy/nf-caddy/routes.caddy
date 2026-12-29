@@ -35,19 +35,21 @@
 	path /api/v1/sites /api/v1/sites/* /api/v1/schedules /api/v1/schedules/*
 }
 # Reads that are POSTs in NF's API. point/query and auth/token were already open.
-# schema and analytics are read-only hooks the page starts while it draws; the same
-# POST on fdd, history, weather or tuning is not listed here.
+# schema, analytics and history are read-only hooks the page starts while it draws; the same
+# POST on fdd, weather or tuning is not listed here.
 @readPost {
 	method POST
 	path /api/v1/point/query /api/v1/auth/token
 	path /api/v1/apps/open-fdd/hooks/schema
 	path /api/v1/apps/open-fdd/hooks/analytics
+	path /api/v1/apps/open-fdd/hooks/history
 }
-# Results of those two hooks only (the page polls them). Not other hooks' run logs.
+# Results of those hooks only (the page polls them). Not other hooks' run logs.
 @hookRuns {
 	method GET HEAD
 	path /api/v1/apps/open-fdd/hooks/schema/runs
 	path /api/v1/apps/open-fdd/hooks/analytics/runs
+	path /api/v1/apps/open-fdd/hooks/history/runs
 }
 # Live values NF pushes (PointManager.ObserveDataUpdates, read-only, one long
 # chunked response). Flush every chunk at once instead of buffering it.
@@ -62,7 +64,7 @@
 	path /api/v1/platform/info
 }
 # The app listing carries options (a database URL can sit there). The tuning hook's
-# one POST both reads and saves; fdd starts a run; history reads the database behind that URL.
+# one POST both reads and saves; fdd starts a run.
 # Anonymous callers get 403 and no login dialog;
 # a presented credential is checked, and a wrong one is still a 401.
 @appList {
@@ -71,7 +73,7 @@
 }
 @quietPost {
 	method POST
-	path /api/v1/apps/open-fdd/hooks/tuning /api/v1/apps/open-fdd/hooks/fdd /api/v1/apps/open-fdd/hooks/history
+	path /api/v1/apps/open-fdd/hooks/tuning /api/v1/apps/open-fdd/hooks/fdd /api/v1/apps/open-fdd/hooks/fdd-backfill /api/v1/apps/open-fdd/hooks/weather
 }
 
 # Access log: one JSON line per request, rolled by size, secrets redacted.

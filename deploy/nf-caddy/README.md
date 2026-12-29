@@ -18,10 +18,10 @@ sit behind a login; plain HTTP for a trusted LAN, self-signed HTTPS for producti
 | `GET`/`HEAD /api/v1/point/data`, `/api/v1/bacnet/{configuration,local,ports,readproperty}` | open |
 | `GET`/`HEAD /api/v1/sites`, `/api/v1/sites/*`, `/api/v1/schedules`, `/api/v1/schedules/*` | open |
 | `POST /api/v1/point/query`, `/api/v1/auth/token` (reads; the token call still needs a client id/secret) | open |
-| `POST /api/v1/apps/open-fdd/hooks/{schema,analytics}` and `GET` of those hooks' `/runs` | open (those two hooks only; they do not write) |
+| `POST /api/v1/apps/open-fdd/hooks/{schema,analytics,history}` and `GET` of those hooks' `/runs` | open (read-only hooks; they do not write) |
 | `GET /api/v1/point/updates/data` (live push stream) | open, `flush_interval -1`, Envoy's quiet-stream 504 becomes 204 (see "Live stream") |
-| `GET`/`HEAD /api/v1/apps` (the app list; options can hold a database URL) and `POST .../hooks/{tuning,fdd,history}` | **no login challenge.** Anonymous is 403 and the browser stays quiet. A presented password is checked (200 or 401) |
-| everything else: NF console `/`, single-app config, the `weather` hook, other hooks' `/runs`, schedule and site writes, BACnet writes, `/pgweb` | **basic auth** (401 + `WWW-Authenticate`). Cancelling does not load the page |
+| `GET`/`HEAD /api/v1/apps` (the app list; options can hold a database URL) and `POST .../hooks/{tuning,fdd,fdd-backfill,weather}` | **no login challenge.** Anonymous is 403 and the browser stays quiet. A presented password is checked (200 or 401) |
+| everything else: NF console `/`, single-app config, other hooks' `/runs`, schedule and site writes, BACnet writes, `/pgweb` | **basic auth** (401 + `WWW-Authenticate`). Cancelling does not load the page |
 | `:80` `/` (plain-HTTP profile) or `:443` `/` (HTTPS profile) | 302 to `/api/v1/apps/static/<APP_ID>/` (`APP_ID` placeholder, default `open-fdd`; see "The `/` redirect and app ids"). The redirect itself does not ask for a login. The console stays at `/index.html`. |
 
 Rules live in `routes.caddy`, shared by `Caddyfile` (plain HTTP, either backend) and `Caddyfile.tls` (HTTPS).
@@ -40,8 +40,8 @@ Rules live in `routes.caddy`, shared by `Caddyfile` (plain HTTP, either backend)
   `GET /api/v1/point/updates/data`), the BACnet server's
   `GET /api/v1/bacnet/{configuration,local,ports,readproperty}`, site records
   (`GET /api/v1/sites`), and occupancy schedules (`GET /api/v1/schedules`). They can also start the
-  read-only `schema` and `analytics` hooks and read those hooks' runs. They cannot change anything:
-  `fdd`, `history`, `weather` and `tuning` stay locked, and so do schedule, site and BACnet
+  read-only `schema`, `analytics` and `history` hooks and read those hooks' runs (Timescale bucketed
+  history for long chart ranges). They cannot change anything: `fdd`, `weather` and `tuning` stay locked, and so do schedule, site and BACnet
   writes. The data (equipment, point names, trends, schedules, BACnet configuration) is readable by
   the whole network. `POST /api/v1/auth/token` is open too, but still needs a valid client id/secret.
   `GET /api/v1/apps` stays closed because the app list includes options. NF returns those options as plain text, the
@@ -64,7 +64,8 @@ Rules live in `routes.caddy`, shared by `Caddyfile` (plain HTTP, either backend)
 Point the TV's browser at the bare address (`https://<LAN_IP>/`, or `http://<LAN_IP>/` on the plain profile). No login is
 asked for, and none can pop up: every call the page makes is either open or refused quietly. The page sees that the
 viewer has no login and hides **Run FDD now** and **Tune…**, shows the occupancy calendar and zone range without editing,
-and says so. On a Timescale site the long-range charts use NF's own history, because the `history` hook needs the login.
+and says so. On a Timescale site the dashboard fills longer ranges from the read-only `history` hook when NF's
+`point/data` window would truncate (the 10,000-sample cap).
 
 To run rules or change something, open `/index.html` on the same address, log in, then open the dashboard: the buttons are
 there. Update `routes.caddy` and the app together: an older app behind the new rules shows buttons that answer 403, and a

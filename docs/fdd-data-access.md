@@ -100,6 +100,26 @@ Timeline points use the fault_timeline marker. Read them with point/query, then 
 The series records 1 when a fault is confirmed and 0 when assessed healthy. A missing timestamp is unknown. Use
 `fddTimelineThrough` as a watermark when advancing a client-side cursor.
 
+### Backfill fault timelines after upgrade (Timescale)
+
+When `fault_timeline` result points are re-created (for example at an app upgrade), their NF history starts at
+install time even though sensor history in `fdd.input_sample` goes back further. The on-request
+`fdd-backfill` hook (authenticated; blocked on the anonymous Caddy wall-TV URL) replays the current rule pack over
+stored input history and writes timeline samples only, one day per invocation.
+
+Start with a dry run, then advance `cursor` from each answer's `nextCursor` until `done` is true:
+
+```http
+POST /api/v1/apps/open-fdd/hooks/fdd-backfill
+{"dryRun": "true", "chunkHours": "24"}
+```
+
+NF StartHook normally passes a flat string map (`dryRun`, `chunkHours`, `cursor`, …). Some clients wrap that map in
+`args`; the hook accepts both shapes.
+
+Idempotent: day windows that already have timeline samples spanning the chunk are skipped. Does not change the pinned
+SQL core or `fdd.rule_result` fault percentages.
+
 ## Hook routes
 
 NF exposes app hooks under `/api/v1/apps/{app-id}/hooks/{hook-name}`. POST to a hook route to start a run. Read

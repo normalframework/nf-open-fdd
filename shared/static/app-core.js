@@ -16,9 +16,9 @@ const CHART_REFRESH_MS = 5 * 60e3;
 /** Tabs registered by app.js: tab name -> render function (may return a promise). */
 const ofddTabs = /** @type {Record<string, () => any>} */ ({});
 /** Tabs that get an equip picker at the top (the top bar has only the site). app.js adds its own. */
-const ofddEquipScoped = new Set(["charts"]);   // Overview's one device picker sits in its Points section (#overviewPointsScope)
-/** Old tab links that now open another tab (#rcx and #points were folded into Overview in 5.0.20). */
-const TAB_ALIASES = /** @type {Record<string, string>} */ ({ tuning: "fdd", rcx: "overview", points: "overview" });
+const ofddEquipScoped = new Set(["charts", "fdd"]);   // Charts: device picker in Points; FDD: one equipment
+/** Old tab links (#overview removed; #points -> Charts). */
+const TAB_ALIASES = /** @type {Record<string, string>} */ ({ tuning: "fdd", rcx: "analytics", points: "charts", overview: "fdd" });
 /** Functions run once by wireControls() (app.js's own buttons and inputs). */
 const ofddWire = /** @type {Array<() => void>} */ ([]);
 /** Functions run after a theme switch, once the shared tabs have redrawn. */
@@ -43,7 +43,7 @@ let sparkCustomEnd = Infinity;
 const chartSel = { id: "", hours: 0, point: "" };  // Charts tab: the one chart on screen
 let selectedPoints = []; // Overview History: picked point uuids (globalThis.ofddHistAxes.MAX_POINTS at most)
 let pointHistoryRead = 0;
-let activeTab = "overview";
+let activeTab = "fdd";
 // Chart instances live in theme.js (one per element, rebuilt on a theme switch).
 const mk = (id) => ofddChart($(id));
 
@@ -121,7 +121,7 @@ const exportEquipId = () => {
   return overviewEquipId();
 };
 const activeEquipScope = () => {
-  if (activeTab === "overview") return overviewEquipId();
+  if (activeTab === "charts") return overviewEquipId();
   if (activeTab === "export") return exportEquipId();
   return scope.equip;
 };
@@ -143,15 +143,17 @@ function equipChoices(m, site) {
 
 /** One equip picker at the top of every tab that needs one (the top bar only has the site); Overview's in its Points section. */
 function ensureScopeBars() {
-  for (const name of [...ofddEquipScoped, "overview"]) {
+  for (const name of ofddEquipScoped) {
     const tab = document.getElementById(`tab-${name}`);
-    if (!tab || tab.querySelector(".scopebar")) continue;
-    const host = (name === "overview" && document.getElementById("overviewPointsScope")) || tab;
+    if (!tab) continue;
+    const pointsHost = document.getElementById("chartsPointsScope");
+    const host = (name === "charts" && pointsHost) ? pointsHost : tab;
+    if (host.querySelector(".scopebar")) continue;
     const bar = document.createElement("div"), label = document.createElement("label"), pick = document.createElement("select");
     bar.className = "scopebar"; label.className = "scope"; pick.className = "equip-pick";
     pick.setAttribute("aria-label", "equip");
-    label.append(name === "overview" ? "device " : "equip ", pick); bar.append(label);
-    if (name === "overview") {
+    label.append(name === "charts" ? "device " : "equip ", pick); bar.append(label);
+    if (name === "charts") {
       const autoBtn = document.createElement("button");
       autoBtn.type = "button";
       autoBtn.className = "btn overview-auto-btn";
@@ -184,7 +186,7 @@ function fillPickers(opts = {}) {
   const multiHtml = choices.map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("");
   document.querySelectorAll(".equip-pick").forEach((/** @type {AnyEl} */ sel) => {
     const tabId = sel.closest(".tab")?.id?.replace(/^tab-/, "") || "";
-    if (tabId === "overview") {
+    if (tabId === "charts") {
       sel.innerHTML = singleHtml;
       sel.value = overviewSelection.equipId || "";
     } else if (tabId === "export") {
@@ -224,20 +226,22 @@ const siteTimeZone = () => {
 
 async function refreshOverviewSparks() {
   const read = ++sparkRangeRead;
-  const state = getChartRangeState("overview");
+  const state = getChartRangeState("charts");
   const siteTz = siteTimeZone();
-  const status = $("overviewRangeStatus");
-  renderRangeControl($("overviewRangeControl"), { key: "overview", state, siteTz, onChange: refreshOverviewSparks });
-  status.textContent = "Loading overview history…";
+  const status = $("chartsSparkStatus");
+  const rangeEl = $("chartsSparkRange");
+  if (!status || !rangeEl) return;
+  renderRangeControl(rangeEl, { key: "charts", state, siteTz, onChange: refreshOverviewSparks });
+  status.textContent = "Loading sparkline history…";
   try {
     const { series, toMs } = await fetchRange(points, state, { target: 72, minWindowSec: 300, siteTz });
     if (read !== sparkRangeRead) return;
     sparkHist = series;
     sparkCustomEnd = state.preset === "custom" ? toMs : Infinity;
     status.textContent = "";
-    if (activeTab === "overview") points.forEach((_p, i) => updateCard(i, false));
+    if (activeTab === "charts") points.forEach((_p, i) => updateCard(i, false));
   } catch (e) {
-    if (read === sparkRangeRead) status.textContent = `Overview history unavailable: ${e.message}`;
+    if (read === sparkRangeRead) status.textContent = `Sparkline history unavailable: ${e.message}`;
   }
 }
 
@@ -256,10 +260,12 @@ const since = (arr, hours) => {
 
 // ---- Overview tab ---------------------------------------------------------------------
 function renderSummary() {
+  const el = $("summary");
+  if (!el) return;
   const tagged = countedTaggedOnSite();
   const onSite = model.points.filter((p) => p.siteRef === scope.site && !isDiagnosticPoint(p));
   const stat = (n, label) => `<div class="stat"><b>${n}</b><span>${label}</span></div>`;
-  $("summary").innerHTML = [
+  el.innerHTML = [
     stat(siteEquipIds().length, "equips"),
     stat(devicesOnSite(model, scope.site).length, "devices"),
     stat(tagged.length, "tagged points"),
@@ -804,12 +810,14 @@ function loadTabScripts(tab) {
 function renderTab(name) {
   if (!model) return;   // a tab clicked before the model is loaded: main() draws the active tab when it is
   const errs = (e) => setLive(false, e.message);
-  if (name === "overview") {
+  if (name === "charts") {
     refreshOverviewSparks();
+    renderCards();
+    renderChips();
     renderPoints();
     renderPointHistory().catch(errs);
+    renderCharts().catch(errs);
   }
-  if (name === "charts") renderCharts().catch(errs);
   if (name === "bacnet") renderBacnet().catch((e) => ($("bacHint").textContent = `BACnet server: ${e.message}`));
   if (name === "model") renderModel().catch(errs);
   if (ofddTabs[name]) {                      // a tab registered by app.js
@@ -823,7 +831,7 @@ function showTab(name) {
   if (typeof cancelHistory === "function") cancelHistory();
   const requested = name, alias = TAB_ALIASES[name];
   if (alias) name = alias;
-  if (!$(`tab-${name}`)) name = "overview";
+  if (!$(`tab-${name}`)) name = "fdd";
   activeTab = name;
   document.querySelectorAll("#tabs button").forEach((/** @type {HTMLElement} */ b) => b.classList.toggle("on", b.dataset.tab === name));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === `tab-${name}`));
@@ -831,9 +839,8 @@ function showTab(name) {
   // (a tab may keep its own state after the name, e.g. #fdd?equip=…&rule=…)
   if (location.hash.split(/[?&]/)[0] !== `#${name}`) window.history.replaceState(null, "", `#${name}`);
   ({ cards: points, weather: variables, status: statusPts } = scopedSets());
-  if (name === "overview") { renderCards(); renderChips(); }
   renderTab(name);
-  const pointsEl = requested === "points" ? document.getElementById("overviewPoints") : null;
+  const pointsEl = requested === "points" ? document.getElementById("chartsPoints") : null;
   if (pointsEl && typeof pointsEl.scrollIntoView === "function") pointsEl.scrollIntoView();   // an old #points link lands on the section
 }
 
@@ -868,12 +875,12 @@ function onUpdate(u) {
   // NF pushes one batch per poll; coalesce the redraw.
   clearTimeout(uiTimer);
   uiTimer = setTimeout(() => {
-    if (activeTab === "overview") {
+    if (activeTab === "charts") {
       changed.forEach((k) => updateCard(k, true));
     }
     changed.clear();
     renderChips();
-    if (activeTab === "overview") renderPoints();
+    if (activeTab === "charts") renderPoints();
     setLive(true, `live (push) · ${new Date().toLocaleTimeString()}`);
   }, 250);
 }
@@ -900,11 +907,11 @@ async function refreshLive() {
       if (v == null) continue;
       pushSpark(p.uuid, parseTs(f.latest.ts), v);
       const i = points.indexOf(p);
-      if (i >= 0) updateCard(i, activeTab === "overview");
+      if (i >= 0) updateCard(i, activeTab === "charts");
     }
     statusPts = scopedSets().status;
     renderChips();
-    if (activeTab === "overview") { renderPoints(); }
+    if (activeTab === "charts") { renderPoints(); }
     if (activeTab === "bacnet") renderBacnet().catch((e) => ($("bacHint").textContent = `BACnet server: ${e.message}`));
     setLive(true, `${streamUp ? "live (push)" : "polling"} · ${new Date().toLocaleTimeString()}`);
     return true;
@@ -952,7 +959,7 @@ function wireControls() {
     if (!sel) return;
     const val = /** @type {AnyEl} */ (sel).value;
     const tabId = sel.closest(".tab")?.id?.replace(/^tab-/, "") || "";
-    if (tabId === "overview") {
+    if (tabId === "charts") {
       if (val) {
         saveOverviewEquipForSite(scope.site, val);
         overviewSelection = { site: scope.site, equipId: val, mode: "manual", reason: "Manual selection (saved for this site)." };
@@ -1021,18 +1028,18 @@ async function main() {
   model = await loadModel();
   scope.site = pickInitialSite(model);
   fillPickers();
-  activeTab = (location.hash || "#overview").slice(1).split(/[?&]/)[0];
-  if (TAB_ALIASES[activeTab]) {          // an old #rcx / #points link: open Overview and rewrite the hash
+  activeTab = (location.hash || "#fdd").slice(1).split(/[?&]/)[0];
+  if (TAB_ALIASES[activeTab]) {
     activeTab = TAB_ALIASES[activeTab];
     window.history.replaceState(null, "", `#${activeTab}`);
   }
-  if (!$(`tab-${activeTab}`)) activeTab = "overview";
+  if (!$(`tab-${activeTab}`)) activeTab = "fdd";
   document.querySelectorAll("#tabs button").forEach((/** @type {HTMLElement} */ b) => b.classList.toggle("on", b.dataset.tab === activeTab));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === `tab-${activeTab}`));
   await applyScope();
   api("/api/v1/bacnet/local").then((l) => ($("nBacnet").textContent = (l.objects || []).length)).catch(() => {});
   setTimeout(liveLoop, LIVE_MS);
   // Re-sync the visible sparklines every 10 min and redraw the open chart every 5.
-  setInterval(() => { if (activeTab === "overview" && !document.hidden) refreshOverviewSparks(); }, 10 * 60e3);
+  setInterval(() => { if (activeTab === "charts" && !document.hidden) refreshOverviewSparks(); }, 10 * 60e3);
   setInterval(() => { if (activeTab === "charts" && !document.hidden) renderCharts().catch(() => {}); }, CHART_REFRESH_MS);
 }

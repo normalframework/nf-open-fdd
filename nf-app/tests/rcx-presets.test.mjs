@@ -43,8 +43,9 @@ test("all preset ids are registered once, in a known group, with real catalog ro
   const ctx = load();
   const views = Array.from(ctx.get("RCX_VIEWS"));
   for (const id of IDS) assert.equal(views.filter((v) => v.id === id).length, 1, id);
-  assert.equal(views.length, IDS.length);
-  const groups = new Set(["Zones", "Air handlers", "Plant", "VAV", "Metering", "Scatter plots"]);
+  assert.equal(views.length, IDS.length + 1, "fdd-rogue-zones added for Fault Detection");
+  assert.ok(views.some((v) => v.id === "fdd-rogue-zones"));
+  const groups = new Set(["Zones", "Air handlers", "Plant", "VAV", "Metering", "Scatter plots", "Fault detection"]);
   const kinds = new Set(Object.keys(catalog.equipment_kinds));
   for (const v of views) {
     assert.ok(groups.has(v.group), `${v.id} group ${v.group}`);
@@ -380,7 +381,7 @@ test("zone_temps draws the SQL percentile band with rogue zones coloured and the
   assert.deepEqual(Array.from(o.zoneLegend.slice(0, 2), (l) => l.name.split(" ")[0]), ["VAV-4", "VAV-7"], "rogue zones first");
   assert.equal(mounted.length, 1);
   assert.equal(mounted[0].opts.mode, "highlight");
-  assert.equal(r.kpis.find((k) => k.id === "rogue-zones").value, "2");
+  assert.match(r.note, /above:|below:/);
   const one = await renderVav("zone_temps", vavSite(1), new Map([["u-V1-ZT", hourly(rep(70, 10))]]));
   assert.equal(one.rendered[0].name, "rcx_zone_temps");
   assert.match(one.note, /needs at least 5 zones/);
@@ -391,8 +392,8 @@ test("single device vs all devices: fleet analytics only in the all-devices plan
   const model = vavSite(6);
   const m = { ...model, points: model.points.map(ctx.toPoint) };
   const ids = (plan) => Array.from(plan.ready, (r) => r.view.id);
-  const all = ctx.rcxPlan(model.equips, m, catalog, { tab: "rcx" });
-  const single = ctx.rcxPlan(model.equips.filter((e) => e.name === "VAV-2"), m, catalog, { tab: "rcx", single: true });
+  const all = ctx.rcxPlan(model.equips, m, catalog, { tab: "analytics", single: false });
+  const single = ctx.rcxPlan(model.equips.filter((e) => e.name === "VAV-2"), m, catalog, { tab: "analytics", single: true });
   for (const id of ["zone_comfort_rank", "vav_health"]) {
     assert.ok(ids(all).includes(id), `${id} in the all-devices view`);
     assert.ok(!ids(single).includes(id), `${id} not on a single device`);
@@ -400,7 +401,7 @@ test("single device vs all devices: fleet analytics only in the all-devices plan
   for (const id of ["zone_temps", "vav_damper_box", "vav_reheat_valve_box", "vav_reheat_dats"]) assert.ok(ids(single).includes(id), `${id} is the device's own chart`);
   assert.ok(!ids(all).includes("vav_flows") && !ids(single).includes("vav_flows"), "zone airflow timeseries is gone");
   const fleet = Array.from(ctx.get("RCX_VIEWS")).filter((v) => v.fleet).map((v) => v.id).sort();
-  assert.deepEqual(fleet, ["vav_health", "zone_comfort_rank"]);
+  assert.ok(fleet.includes("zone_comfort_rank") && fleet.includes("fdd-rogue-zones"));
 });
 
 /** The hook's answer for a box-plot call, from canned statistics: the browser never computes them. */
@@ -458,7 +459,7 @@ test("VAV box plots: one box per VAV from the hook's statistics, display units, 
   assert.deepEqual(Array.from(o.series[1].data[0].value), ["VAV-1", 99], "outliers are the SQL's samples");
   assert.match(note, /3 box\(es\)/);
   assert.match(note, /3 filtered by the feeding AHU's fan/);
-  assert.match(f.kids[0].children[0].children.map((x) => x.textContent || "").join(""), /Only while the fan runs/);
+  assert.match(f.kids[0].children[0].children.map((x) => x.textContent || "").join(""), /Filter to fan running/);
   // unchecking re-runs the hook with the filter off and says so
   f.checkbox().checked = false;
   f.checkbox().listeners.change();
@@ -597,7 +598,10 @@ test("scatter plots: a hot-water / chilled-water scatter binds only where its ro
     points: [rec("OAT", "POINT", { siteRef: "s", equipRef: "PLANT", markers: "point,sensor,outside,air,temp,his", class: "outside-air-temp-sensor", kind: "Number", unit: "°F" }), ...extra] });
   const hw = rec("HWS", "POINT", { siteRef: "s", equipRef: "PLANT", markers: "point,sensor,hot,water,leaving,temp,his", kind: "Number", unit: "°F" });
   const chw = rec("CHWS", "POINT", { siteRef: "s", equipRef: "PLANT", markers: "point,sensor,chilled,water,leaving,temp,his", kind: "Number", unit: "°F" });
-  const ready = (model) => { const m = { ...model, points: model.points.map(ctx.toPoint) }; return Array.from(ctx.rcxPlan(model.equips, m, catalog, { tab: "rcx" }).ready, (r) => r.view.id); };
+  const ready = (model) => {
+    const m = { ...model, points: model.points.map(ctx.toPoint) };
+    return ctx.get("RCX_VIEWS").filter((v) => /_scatter$/.test(v.id) && ctx.rcxBind(v, model.equips, m, catalog).length).map((v) => v.id);
+  };
   const none = ready(site([])), onlyHw = ready(site([hw])), both = ready(site([hw, chw]));
   assert.ok(!none.includes("hw_reset_scatter") && !none.includes("chw_reset_scatter"));
   assert.ok(onlyHw.includes("hw_reset_scatter") && !onlyHw.includes("chw_reset_scatter"), "no chilled-water system, no CHW scatter");
@@ -726,4 +730,23 @@ test("metering: degree days are C-days (base 18.333 C) inside, F-days (x1.8, bas
   assert.match(f.rendered[0].option.xAxis[1].name, /CDD \(°F·day, base 65\)/);
   assert.match(si.rendered[0].option.xAxis[1].name, /CDD \(°C·day, base 18\.3\)/);
   assert.equal(f.rendered[0].option.series[1].data[0][1], si.rendered[0].option.series[1].data[0][1]);   // kWh untouched
+});
+
+test("metering: per-phase legs are dropped in favour of totals / RTU / solar / building", () => {
+  const m = load().get("rcxPresetMath");
+  const eq = (id, dis) => ({ id, name: dis, rec: { attrs: { dis } } });
+  const p = (dis) => ({ dis, name: dis });
+  assert.equal(m.isMeterLeg(eq("m1", "RTU-1 L2 amps"), p("L2 current")), true);
+  assert.equal(m.isMeterLeg(eq("m2", "Solar total"), p("kWh total")), false);
+  const sources = [
+    { eq: eq("a", "RTU-1"), p: p("L1 kWh"), rate: false },
+    { eq: eq("a", "RTU-1"), p: p("Total kWh"), rate: false },
+    { eq: eq("b", "Solar PV"), p: p("Generated"), rate: false },
+    { eq: eq("c", "Building"), p: p("Main meter"), rate: false },
+  ];
+  const picked = m.pickMeterSources(sources, false);
+  assert.equal(picked.length, 3);
+  assert.ok(picked.some((s) => s.p.dis === "Total kWh"));
+  assert.ok(picked.some((s) => s.p.dis === "Generated"));
+  assert.ok(picked.some((s) => s.p.dis === "Main meter"));
 });

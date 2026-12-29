@@ -5,7 +5,15 @@
 /** Parse a JSON-encoded top-level argument object, preserving an already typed object. */
 function objectArgs(args) {
   const parsed = typeof args === 'string' ? JSON.parse(args) : args;
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...parsed } : {};
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  // NF StartHook and some clients POST { args: { dryRun: "true", ... } }; flatten one level.
+  const inner = parsed.args;
+  if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+    const out = { ...parsed, ...inner };
+    delete out.args;
+    return out;
+  }
+  return { ...parsed };
 }
 
 /**

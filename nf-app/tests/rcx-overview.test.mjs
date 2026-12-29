@@ -85,7 +85,7 @@ test("every view uses real catalog roles and kinds, unique ids, valid scope/grou
     for (const r of [...v.roles.required, ...(v.roles.anyOf || []), ...v.roles.optional]) assert.ok(catalog.roles[r] || ctx.get("FDD_EXTRA_ROLES")[r], `${v.id}: role ${r}`);
     for (const k of v.kinds) assert.ok(catalog.equipment_kinds[k], `${v.id}: kind ${k}`);
     assert.ok(["equip", "site"].includes(v.scope));
-    assert.ok(["Air handlers", "Weather", "Plant", "Run hours"].includes(v.group), `${v.id}: group ${v.group}`);
+    assert.ok(["Air handlers", "Weather", "Plant", "Run hours", "Site statistics"].includes(v.group), `${v.id}: group ${v.group}`);
     assert.ok(v.roles.required.length || (v.roles.anyOf || []).length, `${v.id} needs a required role (or an anyOf set)`);
   }
   for (const id of ["weekly-fan", "weekly-fan-cmd", "weekly-pump", "weekly-compressor", "mech-cooling-chiller-status",
@@ -549,11 +549,11 @@ test("weekly chart: the reference line is the occupancy calendar's bare-minimum 
   assert.ok(legend.every((n) => n.length < 20), "short legend names");
 });
 
-test("weekly runtime is the Overview's AHU chart: the daily AHU view is registered only", () => {
+test("weekly runtime is the Overview's AHU chart: daily bars on Overview; legacy weekly views hidden", () => {
   const { ctx } = setup();
-  assert.equal(view(ctx, "ahu-runtime-daily").tabHidden, true);
+  assert.ok(!view(ctx, "ahu-runtime-daily").tabHidden);
   assert.ok(view(ctx, "weekly-fan").tabHidden);
-  assert.ok(!view(ctx, "motor-weekly").tabHidden);
+  assert.ok(view(ctx, "motor-weekly").tabHidden);
 });
 
 // ---- Overview motor chart: weekly run hours of EVERY motor (view motor-weekly, SQL motor families) -------------------

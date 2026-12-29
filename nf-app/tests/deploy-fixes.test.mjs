@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const weather = require("../hooks/weather.js");
 const history = require("../hooks/history.js");
 const fdd = require("../hooks/fdd.js");
+const backfill = require("../hooks/fdd-backfill.js");
 
 /** Fake NF point/query: records per layer; a layer not listed fails like an unknown layer. */
 const fakeHttp = (layers) => ({
@@ -128,6 +129,14 @@ test("history: normalizeArgs coerces StartHook string-map uuids and windowHours"
   const spanMs = Date.parse(a.to) - Date.parse(a.from);
   assert.ok(Math.abs(spanMs - 3600_000) < 5000, `window ~1h, got ${spanMs}`);
   assert.deepEqual(history.normalizeArgs({ uuids: ["u-9"], from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z" }).uuids, ["u-9"]);
+});
+
+test("fdd-backfill: nested { args: { ... } } is flattened like a flat StartHook map", () => {
+  const flat = backfill.normalizeArgs({ dryRun: "true", chunkHours: "48" });
+  const nested = backfill.normalizeArgs({ args: { dryRun: "true", chunkHours: "48" } });
+  assert.equal(flat.dryRun, true);
+  assert.equal(flat.chunkHours, 48);
+  assert.deepEqual(nested, flat);
 });
 
 test("history: StartHook argument context shares typed and string-map normalization", () => {

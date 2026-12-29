@@ -78,5 +78,5 @@ interface RcxContext {
   /** #1649: the analytics as SQL (hook in-process, or the browser's client via the analytics hook). */
   sqlAnalytics: OfddSqlAnalytics | null;
   /** Publish a summary tile for the tab's KPI row. */
-  kpi(tile: { id: string; label: string; value: string; sub?: string; tone?: "warn" | "ok"; order?: number }): void;
+  kpi(tile: { id: string; label: string; value: string; sub?: string; tone?: "warn" | "ok"; order?: number; clickable?: boolean; detail?: string }): void;
 }

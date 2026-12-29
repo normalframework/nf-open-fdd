@@ -405,7 +405,7 @@ const HISTORY_UUID_BATCH = 40;
 
 // A chart range is stored as absolute instants in the page URL. Date-time inputs are
 // formatted and parsed in the site's IANA timezone, not the browser's local timezone.
-const RANGE_PRESETS = Object.freeze({ "1h": 1, "24h": 24, "1w": 168 });
+const RANGE_PRESETS = Object.freeze({ "1h": 1, "24h": 24, "7d": 168, "1w": 168, "30d": 720 });
 // The ONE default range for every history view (Overview, Charts, Points, FDD, RCx, chart.html, export): the last 7 days.
 // "All" and the other presets stay selectable; anything without a range in the page URL starts here.
 const DEFAULT_RANGE_PRESET = "1w";
@@ -617,7 +617,7 @@ function renderRangeControl(container, { key = "default", state = getChartRangeS
   rangeControlShows.set(container, state);
   if (state && typeof state === "object") rangeControlOf.set(state, { container, tz });
   const bounds = state.preset === "custom" ? state : resolveChartRange(state, { nowMs: now, oldestMs: now - 24 * 3600e3 });
-  container.innerHTML = `<div class="seg chart-range-presets">${[["1h", "1 h"], ["24h", "24 h"], ["1w", "1 week"], ["all", "All"]].map(([v, label]) =>
+  container.innerHTML = `<div class="seg chart-range-presets">${[["1h", "1 h"], ["24h", "24 h"], ["7d", "7 d"], ["30d", "30 d"], ["all", "All"]].map(([v, label]) =>
     `<button type="button" data-range="${v}" class="${state.preset === v ? "on" : ""}">${label}</button>`).join("")}</div>
     <label>From <input type="datetime-local" data-range-from step="60" value="${dateTimeInputValue(bounds.fromMs, tz)}"></label>
     <label>To <input type="datetime-local" data-range-to step="60" value="${dateTimeInputValue(bounds.toMs, tz)}"></label>

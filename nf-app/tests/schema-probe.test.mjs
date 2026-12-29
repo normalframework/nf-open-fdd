@@ -56,7 +56,7 @@ function fakeClient(version, failWith, core = true, shape = null) {
 }
 const sdk = () => { const logs = []; return { logs, logEvent: (m) => logs.push(m) }; };
 /** The public display settings of a config that sets none, on Timescale. */
-const SHOWN = { timescale: true };
+const SHOWN = { timescale: true, engine: "timescale" };
 const cfg = { engine: "timescale", timescale: JSON.stringify({ host: "db.internal", user: "u", password: "s3cret-pw" }) };
 
 test("current schema: ok true with installed, required and core_ok only", async () => {

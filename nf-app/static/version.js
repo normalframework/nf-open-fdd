@@ -71,7 +71,13 @@
       if (b.engine === "duckdb" || b.engine === "timescale") out.id = b.engine;
       if (b.engine_label) out.label = String(b.engine_label);
       if (b.engine_error) out.error = String(b.engine_error);
-      if (b.settings && typeof b.settings === "object") out.settings = b.settings;
+      if (b.settings && typeof b.settings === "object") {
+        out.settings = b.settings;
+        if (!out.id && (b.settings.engine === "duckdb" || b.settings.engine === "timescale")) {
+          out.id = b.settings.engine;
+          out.label = out.label || BACKEND_LABEL[b.settings.engine];
+        }
+      }
     };
     take(blob);
     return out;
